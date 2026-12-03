@@ -600,7 +600,7 @@ fn render_batch_actions_row(
     strings: &'static Strings,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
-    rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_1p5())
+    rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
         .when(can_stop_all(items), |row| {
             row.child(widgets::secondary_button(
                 "batch-stop-all",
@@ -1344,7 +1344,7 @@ fn render_classic_shell(
             ),
         ];
 
-        let mut filter_row = rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_1p5());
+        let mut filter_row = rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5());
         for (filter, id, label, count) in classic_filters {
             let active = app.queue_filter == filter
                 || (filter == QueueFilter::Running && app.queue_filter == QueueFilter::Active);
@@ -1403,7 +1403,7 @@ fn render_classic_shell(
                 .gap_2(),
         )
         .child(
-            rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_2())
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
                 .child(widgets::primary_button(
                     "classic-toolbar-add",
                     strings.action_add_download,

@@ -100,6 +100,7 @@ pub fn status_pill(label: impl Into<SharedString>, fg: Rgba, bg: Rgba) -> Div {
         .text_color(fg)
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
+        .flex_shrink_0()
         .whitespace_nowrap()
         .child(label.into())
 }
@@ -127,6 +128,7 @@ pub fn primary_button(
         .flex()
         .items_center()
         .justify_center()
+        .flex_shrink_0()
         .whitespace_nowrap()
         .when(enabled, |el| {
             el.cursor_pointer()
@@ -162,6 +164,7 @@ pub fn secondary_button(
         .flex()
         .items_center()
         .justify_center()
+        .flex_shrink_0()
         .whitespace_nowrap()
         .when(enabled, |el| {
             el.cursor_pointer()
@@ -217,6 +220,7 @@ pub fn chip_button(
         .border_1()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
+        .flex_shrink_0()
         .whitespace_nowrap()
         .cursor_pointer()
         .bg(if active {

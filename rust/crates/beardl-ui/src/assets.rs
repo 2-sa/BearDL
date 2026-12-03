@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock};
 
 const BEAR_LOGO_BYTES: &[u8] =
-    include_bytes!("../../../../Nickvision.Parabolic.WinUI/Assets/BearDL-Logo.png");
+    include_bytes!("../../../../resources/BearDL-Logo.png");
 
 static BEAR_LOGO_IMAGE: OnceLock<Arc<gpui::Image>> = OnceLock::new();
 

@@ -737,7 +737,7 @@ fn render_ui_tab(
             None,
             is_rtl,
             &palette,
-            rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_2())
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
                 .child(widgets::chip_button(
                     "settings-theme-system",
                     strings.theme_system,
@@ -771,7 +771,7 @@ fn render_ui_tab(
             None,
             is_rtl,
             &palette,
-            rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_2())
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
                 .child(widgets::chip_button(
                     "settings-layout-modern",
                     strings.layout_modern,
@@ -800,7 +800,7 @@ fn render_ui_tab(
             None,
             is_rtl,
             &palette,
-            rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_2())
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
                 .child(widgets::chip_button(
                     "settings-lang-ar",
                     "العربية",

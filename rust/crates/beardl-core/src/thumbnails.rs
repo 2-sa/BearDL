@@ -7,7 +7,7 @@ pub const MAX_CACHE_ENTRIES: usize = 96;
 pub const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
 
 const DEFAULT_THUMBNAIL_BYTES: &[u8] =
-    include_bytes!("../../../../Nickvision.Parabolic.Shared/Resources/default_thumbnail.jpg");
+    include_bytes!("../../../../resources/default_thumbnail.jpg");
 
 /// Returns the bundled default thumbnail image bytes.
 pub fn default_thumbnail_bytes() -> &'static [u8] {

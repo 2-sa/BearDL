@@ -935,7 +935,7 @@ pub fn render_queue_section_with_details(
         ),
     ];
 
-    let mut filter_pills = rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_2());
+    let mut filter_pills = rtl::row_dir(is_rtl, div().flex().items_center().gap_2());
     for (filter_item, id, label) in filters {
         let count = count_for_filter(items, filter_item);
         let active = filter == filter_item

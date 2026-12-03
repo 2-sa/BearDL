@@ -78,7 +78,7 @@ pub fn render_about_view(
             .child(strings.about_description),
     )
     .child(
-        rtl::row_dir(is_rtl, div().flex().flex_wrap().items_center().gap_2())
+        rtl::row_dir(is_rtl, div().w_full().flex().flex_wrap().items_center().gap_2())
             .child(widgets::primary_button(
                 "about-check-updates-btn",
                 if state.checking_updates {

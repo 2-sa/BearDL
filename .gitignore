@@ -406,3 +406,19 @@ FodyWeavers.xsd
 
 # macOS
 .DS_Store
+
+# Rust & Packaging staging
+rust/target/
+dist/
+portable/
+inno/BearDLSetup-*.exe
+inno/yt-dlp.exe
+inno/aria2c.exe
+inno/ffmpeg.exe
+inno/ffprobe.exe
+inno/ffplay.exe
+inno/deno.exe
+inno/*.zip
+inno/aria2/
+inno/ffmpeg/
+inno/deno/

@@ -1,0 +1,127 @@
+name: Windows (Rust + GPUI)
+
+on:
+  push:
+    branches: [ "rust-gpui" ]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Optional version (e.g. 2026.5.105)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  windows-rust-x64:
+    name: "Rust + GPUI Installer on Windows (x64)"
+    runs-on: windows-latest
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@v4
+
+      - name: "Resolve Version"
+        id: version
+        shell: pwsh
+        run: |
+          $inputVer = "${{ inputs.release_version }}".Trim()
+          if ([string]::IsNullOrEmpty($inputVer)) {
+            $ver = "2026.5.$((100 + [int]${{ github.run_number }}))"
+          } else {
+            $ver = $inputVer
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "BEARDL_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Building BearDL Rust+GPUI version: $ver"
+
+      - name: "Setup Rust Toolchain"
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: "Rust Cache"
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: "Run Workspace Tests"
+        working-directory: rust
+        run: cargo test --workspace
+
+      - name: "Build Release Binary"
+        working-directory: rust
+        run: cargo build --release -p beardl-ui
+
+      - name: "Stage Application Files & Bundled Plugins"
+        shell: pwsh
+        run: |
+          $stageDir = Join-Path "${{ github.workspace }}" "dist\x64"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Copy-Item -Path "${{ github.workspace }}\rust\target\release\beardl-ui.exe" -Destination "$stageDir\BearDL.exe" -Force
+
+          $pluginsOut = Join-Path $stageDir "plugins\yt_dlp_plugins"
+          New-Item -ItemType Directory -Force -Path $pluginsOut | Out-Null
+          Get-ChildItem -Path "${{ github.workspace }}\resources\yt-dlp-plugins" -Directory | ForEach-Object {
+            $sub = Join-Path $_.FullName "yt_dlp_plugins"
+            if (Test-Path $sub) {
+              Copy-Item -Path "$sub\*" -Destination $pluginsOut -Recurse -Force
+            }
+          }
+
+      - name: "Download Bundled Tools & Build Inno Setup Installer"
+        working-directory: ${{ github.workspace }}/inno
+        env:
+          APP_FILES_PATH: dist/x64
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "yt-dlp.exe" -MaximumRetryCount 5 -RetryIntervalSec 15
+          Invoke-WebRequest "https://github.com/Elypha/aria2-mod/releases/download/aria2c-1.37.0-b4fd7cb-20251126/aria2c-windows-x86_64-wintls.zip" -OutFile "aria2.zip" -MaximumRetryCount 5 -RetryIntervalSec 15
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip" -OutFile "ffmpeg.zip" -MaximumRetryCount 5 -RetryIntervalSec 30
+          Invoke-WebRequest "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip" -OutFile "deno.zip" -MaximumRetryCount 5 -RetryIntervalSec 15
+
+          Expand-Archive -Force "aria2.zip" -DestinationPath "aria2"
+          Expand-Archive -Force "ffmpeg.zip" -DestinationPath "ffmpeg"
+          Expand-Archive -Force "deno.zip" -DestinationPath "deno"
+
+          Move-Item -Path "aria2\aria2c.exe" -Destination "aria2c.exe" -Force
+          Move-Item -Path "ffmpeg\ffmpeg-n8.1-latest-win64-gpl-8.1\bin\ffmpeg.exe" -Destination "ffmpeg.exe" -Force
+          Move-Item -Path "ffmpeg\ffmpeg-n8.1-latest-win64-gpl-8.1\bin\ffprobe.exe" -Destination "ffprobe.exe" -Force
+          Move-Item -Path "ffmpeg\ffmpeg-n8.1-latest-win64-gpl-8.1\bin\ffplay.exe" -Destination "ffplay.exe" -Force
+          Move-Item -Path "deno\deno.exe" -Destination "deno.exe" -Force
+
+          iscc /DInstallerArch=x64 "/DMyAppVersion=$env:BEARDL_VERSION" setup-rust.iss
+          if (!(Test-Path "BearDLSetup-Rust-x64.exe")) {
+            throw "Installer BearDLSetup-Rust-x64.exe was not generated."
+          }
+
+      - name: "Stage Portable Package"
+        shell: pwsh
+        run: |
+          $portableDir = Join-Path "${{ github.workspace }}" "portable"
+          $releaseDir = Join-Path $portableDir "Release"
+          $innoDir = Join-Path "${{ github.workspace }}" "inno"
+          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+          Copy-Item -Path "${{ github.workspace }}\dist\x64\*" -Destination $releaseDir -Recurse -Force
+          foreach ($tool in @("yt-dlp.exe", "aria2c.exe", "ffmpeg.exe", "ffprobe.exe", "ffplay.exe", "deno.exe")) {
+            Copy-Item -Path (Join-Path $innoDir $tool) -Destination (Join-Path $releaseDir $tool) -Force
+          }
+          $batContent = "@echo off`r`nstart `"`" `"%~dp0Release\BearDL.exe`" --portable %*"
+          Set-Content -Path (Join-Path $portableDir "BearDL.bat") -Value $batContent -NoNewline
+
+      - name: "Upload Installer Artifact"
+        uses: actions/upload-artifact@v4
+        with:
+          name: BearDLSetup-Rust-x64
+          path: ${{ github.workspace }}/inno/BearDLSetup-Rust-x64.exe
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: "Upload Portable Artifact"
+        uses: actions/upload-artifact@v4
+        with:
+          name: BearDLPortable-Rust-x64
+          path: ${{ github.workspace }}/portable
+          retention-days: 30
+          if-no-files-found: error

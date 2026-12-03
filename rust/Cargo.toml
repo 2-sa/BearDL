@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/beardl-core",
+    "crates/beardl-ui",
+    "spikes/rtl-spike",
+]
+
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }

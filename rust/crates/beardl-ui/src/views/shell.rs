@@ -5,7 +5,7 @@ use crate::input::{TextKeyAction, apply_text_keystroke};
 use crate::rtl;
 use crate::theme::ThemePalette;
 use crate::views::about::render_about_view;
-use crate::views::add_download::render_add_download;
+use crate::views::add_download::render_add_download_dialog_card;
 use crate::views::history::render_history_view;
 use crate::views::keyring::render_keyring_view;
 use crate::views::queue_list::{QueueFilter, UiDownloadItem, render_queue_section_with_details};
@@ -167,6 +167,7 @@ fn filter_count(filter: QueueFilter, counts: QueueCounts) -> usize {
 
 fn sidebar_filter_row(
     id: &'static str,
+    icon: &'static str,
     label: &'static str,
     count: usize,
     active: bool,
@@ -190,21 +191,15 @@ fn sidebar_filter_row(
         is_rtl,
         div()
             .w_full()
-            .px(px(10.))
+            .px(px(8.))
             .py(px(7.))
-            .rounded(px(8.))
-            .border_1()
+            .rounded(px(6.))
             .flex()
             .items_center()
             .justify_between()
             .gap_2()
             .bg(if active {
-                palette.accent_subtle
-            } else {
-                gpui::rgba(0x00000000)
-            })
-            .border_color(if active {
-                palette.accent_subtle_border
+                palette.subtle_hover
             } else {
                 gpui::rgba(0x00000000)
             }),
@@ -214,24 +209,47 @@ fn sidebar_filter_row(
     .when(!active, |el| el.hover(move |s| s.bg(hover_bg)))
     .on_click(on_click)
     .child(
-        rtl::text_dir(
+        rtl::row_dir(
             is_rtl,
+            div().flex_1().min_w(px(0.)).flex().items_center().gap_2(),
+        )
+        .child(
             div()
-                .flex_1()
-                .min_w(px(0.))
-                .text_sm()
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
+                .w(px(3.))
+                .h(px(16.))
+                .rounded_full()
+                .flex_shrink_0()
+                .bg(if active {
+                    palette.accent
                 } else {
-                    FontWeight::MEDIUM
-                })
-                .text_color(if active {
-                    palette.accent_fg
-                } else {
-                    palette.text
+                    gpui::rgba(0x00000000)
                 }),
         )
-        .child(label),
+        .child(widgets::fluent_icon(
+            icon,
+            14.0,
+            if active {
+                palette.accent
+            } else {
+                palette.muted
+            },
+        ))
+        .child(
+            rtl::text_dir(
+                is_rtl,
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_sm()
+                    .font_weight(if active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if active { palette.text } else { palette.muted }),
+            )
+            .child(label),
+        ),
     )
     .child(
         div()
@@ -247,6 +265,7 @@ fn sidebar_filter_row(
 
 fn sidebar_nav_row(
     id: &'static str,
+    icon: &'static str,
     label: &'static str,
     active: bool,
     is_rtl: bool,
@@ -259,19 +278,14 @@ fn sidebar_nav_row(
         is_rtl,
         div()
             .w_full()
-            .px(px(10.))
+            .px(px(8.))
             .py(px(7.))
-            .rounded(px(8.))
-            .border_1()
+            .rounded(px(6.))
             .flex()
             .items_center()
+            .gap_2()
             .bg(if active {
-                palette.accent_subtle
-            } else {
-                gpui::rgba(0x00000000)
-            })
-            .border_color(if active {
-                palette.accent_subtle_border
+                palette.subtle_hover
             } else {
                 gpui::rgba(0x00000000)
             }),
@@ -281,21 +295,39 @@ fn sidebar_nav_row(
     .when(!active, |el| el.hover(move |s| s.bg(hover_bg)))
     .on_click(on_click)
     .child(
+        div()
+            .w(px(3.))
+            .h(px(16.))
+            .rounded_full()
+            .flex_shrink_0()
+            .bg(if active {
+                palette.accent
+            } else {
+                gpui::rgba(0x00000000)
+            }),
+    )
+    .child(widgets::fluent_icon(
+        icon,
+        14.0,
+        if active {
+            palette.accent
+        } else {
+            palette.muted
+        },
+    ))
+    .child(
         rtl::text_dir(
             is_rtl,
             div()
-                .w_full()
+                .flex_1()
+                .min_w(px(0.))
                 .text_sm()
                 .font_weight(if active {
                     FontWeight::SEMIBOLD
                 } else {
                     FontWeight::MEDIUM
                 })
-                .text_color(if active {
-                    palette.accent_fg
-                } else {
-                    palette.text
-                }),
+                .text_color(if active { palette.text } else { palette.muted }),
         )
         .child(label),
     )
@@ -483,9 +515,10 @@ fn render_quick_url_card(
     )
     .child(url_input)
     .when(!app.quick_url.is_empty(), |row| {
-        row.child(widgets::icon_button(
+        row.child(widgets::icon_button_glyph(
             "quick-url-clear-btn",
-            "×",
+            widgets::icons::DISMISS,
+            12.0,
             palette,
             true,
             cx.listener(|this, _, _, cx| {
@@ -493,9 +526,10 @@ fn render_quick_url_card(
             }),
         ))
     })
-    .child(widgets::secondary_button(
+    .child(widgets::icon_button_glyph(
         "quick-url-paste-btn",
-        strings.action_paste,
+        widgets::icons::PASTE,
+        14.0,
         palette,
         true,
         cx.listener(|this, _, window, cx| {
@@ -840,8 +874,7 @@ fn render_active_non_downloads_page(
                 .into_any_element()
         }
         AppPage::Settings => {
-            render_settings_view(&app.settings_view, is_rtl, palette, strings, window, cx)
-                .into_any_element()
+            render_settings_view(app, is_rtl, palette, strings, window, cx).into_any_element()
         }
         AppPage::About => {
             render_about_view(&app.about_view, is_rtl, palette, strings, cx).into_any_element()
@@ -905,23 +938,49 @@ fn render_modern_shell(
     );
 
     let on_downloads = app.active_page == AppPage::Downloads;
+    let add_hover = palette.accent_hover;
+    let add_pressed = palette.accent_pressed;
+    let sidebar_add_btn = div()
+        .id("sidebar-add-download")
+        .w_full()
+        .min_h(px(36.))
+        .px(px(12.))
+        .py(px(6.))
+        .rounded(px(8.))
+        .bg(palette.accent)
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(move |s| s.bg(add_hover))
+        .active(move |s| s.bg(add_pressed))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.open_add_download_modal(None, window, cx);
+        }))
+        .child(
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
+                .child(widgets::fluent_icon(
+                    widgets::icons::ADD,
+                    14.0,
+                    rgb(0xffffff),
+                ))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xffffff))
+                        .whitespace_nowrap()
+                        .child(strings.action_add_download),
+                ),
+        );
+
     let sidebar = sidebar
         .child(brand_row)
-        .child(
-            widgets::primary_button(
-                "sidebar-add-download",
-                format!("+ {}", strings.action_add_download),
-                &palette,
-                true,
-                cx.listener(|this, _, window, cx| {
-                    this.open_add_download_modal(None, window, cx);
-                }),
-            )
-            .w_full(),
-        )
+        .child(sidebar_add_btn)
         .child(div().h(px(4.)))
         .child(sidebar_filter_row(
             "nav-filter-all",
+            widgets::icons::DOWNLOAD,
             strings.nav_all,
             counts.all,
             on_downloads && app.queue_filter == QueueFilter::All,
@@ -934,6 +993,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_filter_row(
             "nav-filter-running",
+            widgets::icons::PLAY,
             strings.nav_running,
             counts.running,
             on_downloads
@@ -950,6 +1010,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_filter_row(
             "nav-filter-queued",
+            widgets::icons::CLOCK,
             strings.nav_queued,
             counts.queued,
             on_downloads && app.queue_filter == QueueFilter::Queued,
@@ -962,6 +1023,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_filter_row(
             "nav-filter-completed",
+            widgets::icons::CHECKMARK,
             strings.nav_completed,
             counts.completed,
             on_downloads && app.queue_filter == QueueFilter::Completed,
@@ -974,6 +1036,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_filter_row(
             "nav-filter-failed",
+            widgets::icons::WARNING,
             strings.nav_failed,
             counts.failed,
             on_downloads && app.queue_filter == QueueFilter::Failed,
@@ -988,6 +1051,7 @@ fn render_modern_shell(
         .child(div().w_full().h(px(1.)).bg(palette.border))
         .child(sidebar_nav_row(
             "nav-save-folder",
+            widgets::icons::FOLDER,
             strings.nav_save_folder,
             false,
             is_rtl,
@@ -998,6 +1062,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_nav_row(
             "nav-history",
+            widgets::icons::HISTORY,
             strings.nav_history,
             app.active_page == AppPage::History,
             is_rtl,
@@ -1008,6 +1073,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_nav_row(
             "nav-keyring",
+            widgets::icons::KEY,
             strings.nav_keyring,
             app.active_page == AppPage::Keyring,
             is_rtl,
@@ -1018,6 +1084,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_nav_row(
             "nav-settings",
+            widgets::icons::SETTINGS,
             strings.nav_settings,
             app.active_page == AppPage::Settings,
             is_rtl,
@@ -1028,6 +1095,7 @@ fn render_modern_shell(
         ))
         .child(sidebar_nav_row(
             "nav-about",
+            widgets::icons::INFO,
             strings.nav_about,
             app.active_page == AppPage::About,
             is_rtl,
@@ -1813,72 +1881,27 @@ fn render_duplicate_modal(
         );
     }
 
-    let card = rtl::align_start(
-        is_rtl,
-        div()
-            .w(px(500.))
-            .max_w(px(560.))
-            .p_5()
-            .rounded(px(14.))
-            .bg(palette.elevated_bg)
-            .border_1()
-            .border_color(palette.border)
-            .flex()
-            .flex_col()
-            .gap_3(),
+    let badge = widgets::status_pill(
+        duplicates_count_label(lang, total_dupes),
+        palette.status_warning_fg,
+        palette.status_warning_bg,
     )
-    .child(
-        rtl::row_dir(
-            is_rtl,
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2(),
-        )
+    .into_any_element();
+
+    let body = rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_3())
         .child(
-            rtl::text_dir(
-                is_rtl,
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(palette.text),
-            )
-            .child(strings.duplicate_title),
+            rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.muted))
+                .child(strings.duplicate_message),
         )
-        .child(widgets::status_pill(
-            duplicates_count_label(lang, total_dupes),
-            palette.status_warning_fg,
-            palette.status_warning_bg,
-        )),
+        .child(urls_col)
+        .into_any_element();
+
+    let footer = rtl::row_dir(
+        is_rtl,
+        div().w_full().flex().items_center().gap_2(),
     )
     .child(
-        rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.muted))
-            .child(strings.duplicate_message),
-    )
-    .child(urls_col)
-    .child(
-        rtl::row_dir(
-            is_rtl,
-            div()
-                .w_full()
-                .pt_2()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap_2(),
-        )
-        .child(widgets::secondary_button(
-            "duplicate-cancel-btn",
-            strings.action_cancel,
-            palette,
-            true,
-            cx.listener(|this, _, _, cx| {
-                this.cancel_duplicate_downloads(cx);
-            }),
-        ))
-        .child(widgets::primary_button(
+        widgets::primary_button(
             "duplicate-confirm-btn",
             strings.action_download_anyway,
             palette,
@@ -1886,7 +1909,36 @@ fn render_duplicate_modal(
             cx.listener(|this, _, _, cx| {
                 this.confirm_duplicate_downloads(cx);
             }),
-        )),
+        )
+        .flex_1(),
+    )
+    .child(
+        widgets::secondary_button(
+            "duplicate-cancel-btn",
+            strings.action_cancel,
+            palette,
+            true,
+            cx.listener(|this, _, _, cx| {
+                this.cancel_duplicate_downloads(cx);
+            }),
+        )
+        .flex_1(),
+    )
+    .into_any_element();
+
+    let card = widgets::winui_dialog_shell(
+        480.0,
+        560.0,
+        strings.duplicate_title,
+        Some(badge),
+        "duplicate-close-btn",
+        is_rtl,
+        palette,
+        cx.listener(|this, _, _, cx| {
+            this.cancel_duplicate_downloads(cx);
+        }),
+        body,
+        Some(footer),
     );
 
     widgets::modal_backdrop(
@@ -1907,74 +1959,13 @@ fn render_add_download_modal_overlay(
     window: &Window,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
-    let header = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3(),
-    )
-    .child(
-        rtl::text_dir(
-            is_rtl,
-            div()
-                .text_base()
-                .font_weight(FontWeight::BOLD)
-                .text_color(palette.text),
-        )
-        .child(strings.modal_add_download_title),
-    )
-    .child(widgets::icon_button(
-        "add-download-modal-close",
-        "×",
-        &palette,
-        true,
-        cx.listener(|this, _, _, cx| {
-            this.close_add_download_modal(cx);
-        }),
-    ));
-
-    let modal_card = div()
-        .id("add-download-modal-card")
-        .w(px(680.))
-        .max_w_full()
-        .max_h(px(640.))
-        .p_5()
-        .rounded(px(14.))
-        .bg(palette.elevated_bg)
-        .border_1()
-        .border_color(palette.border)
-        .flex()
-        .flex_col()
-        .gap_3()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(|_, _, cx| cx.stop_propagation())
-        .child(header)
-        .child(
-            div()
-                .id("add-download-modal-scroll")
-                .w_full()
-                .flex_1()
-                .min_h(px(0.))
-                .overflow_y_scroll()
-                .child(render_add_download(
-                    &app.add_download,
-                    &app.settings,
-                    is_rtl,
-                    palette,
-                    strings,
-                    window,
-                    cx,
-                )),
-        );
+    let dialog_card =
+        render_add_download_dialog_card(app, is_rtl, palette, strings, window, cx);
 
     widgets::modal_backdrop(
         "add-download-modal-backdrop",
         &palette,
-        modal_card,
+        dialog_card,
         cx.listener(|this, _, _, cx| {
             this.close_add_download_modal(cx);
         }),

@@ -77,6 +77,11 @@ pub struct BearDlApp {
     thumbnail_in_flight: HashSet<String>,
     window_activation_sub: Option<Subscription>,
     pub(crate) root_focus: FocusHandle,
+    pub(crate) open_dropdown: Option<&'static str>,
+    pub(crate) settings_exp_aria: bool,
+    pub(crate) settings_exp_metadata: bool,
+    pub(crate) settings_exp_thumbnails: bool,
+    pub(crate) settings_exp_advanced: bool,
 }
 
 impl BearDlApp {
@@ -167,6 +172,27 @@ impl BearDlApp {
             thumbnail_in_flight: HashSet::new(),
             window_activation_sub: None,
             root_focus: cx.focus_handle(),
+            open_dropdown: None,
+            settings_exp_aria: false,
+            settings_exp_metadata: false,
+            settings_exp_thumbnails: false,
+            settings_exp_advanced: false,
+        }
+    }
+
+    pub(crate) fn toggle_dropdown(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if self.open_dropdown == Some(id) {
+            self.open_dropdown = None;
+        } else {
+            self.open_dropdown = Some(id);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn close_dropdown(&mut self, cx: &mut Context<Self>) {
+        if self.open_dropdown.is_some() {
+            self.open_dropdown = None;
+            cx.notify();
         }
     }
 
@@ -183,6 +209,7 @@ impl BearDlApp {
 
     pub(crate) fn set_page(&mut self, page: AppPage, cx: &mut Context<Self>) {
         self.classic_menu = ClassicMenuOpen::None;
+        self.open_dropdown = None;
         if self.active_page != page {
             self.active_page = page;
         }
@@ -622,6 +649,7 @@ impl BearDlApp {
         cx: &mut Context<Self>,
     ) {
         self.classic_menu = ClassicMenuOpen::None;
+        self.open_dropdown = None;
         self.refresh_keyring_data();
         self.discovery_seq = self.discovery_seq.wrapping_add(1);
         let trimmed_initial = initial_url
@@ -644,6 +672,7 @@ impl BearDlApp {
     }
 
     pub(crate) fn close_add_download_modal(&mut self, cx: &mut Context<Self>) {
+        self.open_dropdown = None;
         if self.add_download.is_open {
             self.discovery_seq = self.discovery_seq.wrapping_add(1);
             self.add_download.is_discovering = false;
@@ -1495,6 +1524,10 @@ impl BearDlApp {
         let shift = ks.modifiers.shift;
 
         if ks.key.eq_ignore_ascii_case("escape") {
+            if self.open_dropdown.is_some() {
+                self.close_dropdown(cx);
+                return;
+            }
             if self.duplicate_prompt.is_some() {
                 self.cancel_duplicate_downloads(cx);
                 return;

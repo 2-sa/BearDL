@@ -341,31 +341,41 @@ fn file_type_chip_label(ft: MediaFileType) -> &'static str {
 
 fn action_button(
     id: (&'static str, u64),
+    icon: &'static str,
     label: &'static str,
+    is_rtl: bool,
     bg: Rgba,
     hover_bg: Rgba,
     border: Rgba,
     text_color: Rgba,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .min_h(px(28.))
-        .px(px(10.))
-        .py(px(4.))
-        .rounded(px(8.))
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(text_color)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
-        .child(label)
+    rtl::row_dir(
+        is_rtl,
+        div()
+            .min_h(px(28.))
+            .px(px(9.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_1p5(),
+    )
+    .id(id)
+    .cursor_pointer()
+    .hover(move |style| style.bg(hover_bg))
+    .child(widgets::fluent_icon(icon, 11.0, text_color))
+    .child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(text_color)
+            .whitespace_nowrap()
+            .child(label),
+    )
 }
 
 fn render_thumbnail(
@@ -610,7 +620,9 @@ fn render_download_card(
                 .child(
                     action_button(
                         ("download-pause", item_id.0),
+                        widgets::icons::PAUSE,
                         strings.action_pause,
+                        is_rtl,
                         palette.elevated_bg,
                         palette.subtle_hover,
                         palette.border,
@@ -623,7 +635,9 @@ fn render_download_card(
                 .child(
                     action_button(
                         ("download-stop", item_id.0),
+                        widgets::icons::STOP,
                         strings.action_stop,
+                        is_rtl,
                         palette.elevated_bg,
                         palette.subtle_hover,
                         palette.border,
@@ -639,7 +653,9 @@ fn render_download_card(
                 .child(
                     action_button(
                         ("download-resume", item_id.0),
+                        widgets::icons::PLAY,
                         strings.action_resume,
+                        is_rtl,
                         palette.accent,
                         palette.accent_hover,
                         palette.accent,
@@ -652,7 +668,9 @@ fn render_download_card(
                 .child(
                     action_button(
                         ("download-stop", item_id.0),
+                        widgets::icons::STOP,
                         strings.action_stop,
+                        is_rtl,
                         palette.elevated_bg,
                         palette.subtle_hover,
                         palette.border,
@@ -667,7 +685,9 @@ fn render_download_card(
             actions = actions.child(
                 action_button(
                     ("download-stop", item_id.0),
+                    widgets::icons::STOP,
                     strings.action_stop,
+                    is_rtl,
                     palette.elevated_bg,
                     palette.subtle_hover,
                     palette.border,
@@ -686,7 +706,9 @@ fn render_download_card(
                     .child(
                         action_button(
                             ("download-play", item_id.0),
+                            widgets::icons::PLAY,
                             strings.action_play,
+                            is_rtl,
                             palette.elevated_bg,
                             palette.subtle_hover,
                             palette.border,
@@ -699,7 +721,9 @@ fn render_download_card(
                     .child(
                         action_button(
                             ("download-copy-path", item_id.0),
+                            widgets::icons::LINK,
                             strings.action_copy_path,
+                            is_rtl,
                             palette.elevated_bg,
                             palette.subtle_hover,
                             palette.border,
@@ -714,7 +738,9 @@ fn render_download_card(
             actions = actions.child(
                 action_button(
                     ("download-open", item_id.0),
+                    widgets::icons::FOLDER,
                     strings.action_open_folder,
+                    is_rtl,
                     palette.elevated_bg,
                     palette.subtle_hover,
                     palette.border,
@@ -730,7 +756,9 @@ fn render_download_card(
                 .child(
                     action_button(
                         ("download-retry", item_id.0),
+                        widgets::icons::REFRESH,
                         strings.action_retry,
+                        is_rtl,
                         palette.accent,
                         palette.accent_hover,
                         palette.accent,
@@ -743,7 +771,9 @@ fn render_download_card(
                 .child(
                     action_button(
                         ("download-remove", item_id.0),
+                        widgets::icons::DELETE,
                         strings.action_clear,
+                        is_rtl,
                         palette.elevated_bg,
                         palette.subtle_hover,
                         palette.border,
@@ -759,11 +789,13 @@ fn render_download_card(
     actions = actions.child(
         action_button(
             ("download-log-toggle", item_id.0),
+            widgets::icons::LOG,
             if is_log_open {
                 strings.action_hide_log
             } else {
                 strings.action_view_log
             },
+            is_rtl,
             if is_log_open {
                 palette.accent_subtle
             } else {
@@ -799,7 +831,7 @@ fn render_download_card(
             .flex_col()
             .gap_3()
             .p_3()
-            .rounded(px(12.))
+            .rounded(px(8.))
             .bg(palette.card_bg)
             .border_1()
             .border_color(palette.border),
@@ -837,7 +869,9 @@ fn render_download_card(
         .child(
             action_button(
                 ("download-log-copy", item_id.0),
+                widgets::icons::PASTE,
                 strings.action_copy_log,
+                is_rtl,
                 palette.elevated_bg,
                 palette.subtle_hover,
                 palette.border,

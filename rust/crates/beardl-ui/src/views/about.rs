@@ -92,33 +92,60 @@ pub fn render_about_view(
                     this.check_for_updates(cx);
                 }),
             ))
-            .child(widgets::secondary_button(
-                "about-github-btn",
-                "GitHub",
-                &palette,
-                true,
-                cx.listener(|this, _, _, _| {
-                    this.open_external_url(ABOUT_GITHUB_URL);
-                }),
-            ))
-            .child(widgets::secondary_button(
-                "about-issues-btn",
-                if is_rtl { "البلاغات" } else { "Issues" },
-                &palette,
-                true,
-                cx.listener(|this, _, _, _| {
-                    this.open_external_url(ABOUT_ISSUES_URL);
-                }),
-            ))
-            .child(widgets::secondary_button(
-                "about-discussions-btn",
-                if is_rtl { "النقاشات" } else { "Discussions" },
-                &palette,
-                true,
-                cx.listener(|this, _, _, _| {
-                    this.open_external_url(ABOUT_DISCUSSIONS_URL);
-                }),
-            )),
+            .child(
+                widgets::secondary_button(
+                    "about-github-btn",
+                    "",
+                    &palette,
+                    true,
+                    cx.listener(|this, _, _, _| {
+                        this.open_external_url(ABOUT_GITHUB_URL);
+                    }),
+                )
+                .gap_1p5()
+                .child(widgets::fluent_icon(
+                    widgets::icons::OPEN_EXTERNAL,
+                    12.0,
+                    palette.text,
+                ))
+                .child("GitHub"),
+            )
+            .child(
+                widgets::secondary_button(
+                    "about-issues-btn",
+                    "",
+                    &palette,
+                    true,
+                    cx.listener(|this, _, _, _| {
+                        this.open_external_url(ABOUT_ISSUES_URL);
+                    }),
+                )
+                .gap_1p5()
+                .child(widgets::fluent_icon(
+                    widgets::icons::OPEN_EXTERNAL,
+                    12.0,
+                    palette.text,
+                ))
+                .child(if is_rtl { "البلاغات" } else { "Issues" }),
+            )
+            .child(
+                widgets::secondary_button(
+                    "about-discussions-btn",
+                    "",
+                    &palette,
+                    true,
+                    cx.listener(|this, _, _, _| {
+                        this.open_external_url(ABOUT_DISCUSSIONS_URL);
+                    }),
+                )
+                .gap_1p5()
+                .child(widgets::fluent_icon(
+                    widgets::icons::OPEN_EXTERNAL,
+                    12.0,
+                    palette.text,
+                ))
+                .child(if is_rtl { "النقاشات" } else { "Discussions" }),
+            ),
     );
 
     if let Some(res) = &state.update_result {

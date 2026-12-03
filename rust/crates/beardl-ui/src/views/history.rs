@@ -107,7 +107,12 @@ pub fn render_history_view(
         div().w_full().flex().flex_wrap().items_center().justify_between().gap_3(),
     )
     .child(
-        rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
+        rtl::row_dir(is_rtl, div().flex().items_center().gap_2p5())
+            .child(widgets::fluent_icon(
+                widgets::icons::HISTORY,
+                18.0,
+                palette.accent,
+            ))
             .child(
                 rtl::text_dir(
                     is_rtl,
@@ -186,7 +191,7 @@ pub fn render_history_view(
             div()
                 .w_full()
                 .p_6()
-                .rounded(px(12.))
+                .rounded(px(8.))
                 .bg(palette.card_bg)
                 .border_1()
                 .border_color(palette.border)
@@ -216,7 +221,7 @@ pub fn render_history_view(
                         .justify_between()
                         .gap_3()
                         .p_3()
-                        .rounded(px(10.))
+                        .rounded(px(8.))
                         .bg(palette.card_bg)
                         .border_1()
                         .border_color(palette.border),
@@ -250,9 +255,10 @@ pub fn render_history_view(
                 .child(
                     rtl::row_dir(is_rtl, div().flex().items_center().gap_2().flex_shrink_0())
                         .when(file_exists, |row| {
-                            row.child(widgets::secondary_button(
+                            row.child(widgets::icon_button_glyph(
                                 ("history-open", ix),
-                                strings.action_play,
+                                widgets::icons::PLAY,
+                                13.0,
                                 &palette,
                                 true,
                                 cx.listener(move |this, _, _, _| {
@@ -269,9 +275,10 @@ pub fn render_history_view(
                                 this.redownload_from_history(url_for_redl.clone(), window, cx);
                             }),
                         ))
-                        .child(widgets::secondary_button(
+                        .child(widgets::icon_button_glyph(
                             ("history-del", ix),
-                            strings.history_delete_entry,
+                            widgets::icons::DELETE,
+                            13.0,
                             &palette,
                             true,
                             cx.listener(move |this, _, _, cx| {

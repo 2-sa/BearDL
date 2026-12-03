@@ -175,14 +175,22 @@ pub fn render_keyring_view(
             .gap_3(),
     )
     .child(
-        rtl::text_dir(
-            is_rtl,
-            div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.text),
-        )
-        .child(strings.keyring_title),
+        rtl::row_dir(is_rtl, div().flex().items_center().gap_2p5())
+            .child(widgets::fluent_icon(
+                widgets::icons::KEY,
+                18.0,
+                palette.accent,
+            ))
+            .child(
+                rtl::text_dir(
+                    is_rtl,
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.text),
+                )
+                .child(strings.keyring_title),
+            ),
     )
     .child(widgets::primary_button(
         "keyring-add-btn",
@@ -292,9 +300,10 @@ pub fn render_keyring_view(
         .into_any_element()
     })
     .when(!state.search.is_empty(), |row| {
-        row.child(widgets::icon_button(
+        row.child(widgets::icon_button_glyph(
             "keyring-search-clear",
-            "×",
+            widgets::icons::DISMISS,
+            12.0,
             &palette,
             true,
             cx.listener(|this, _, _, cx| {
@@ -483,9 +492,10 @@ pub fn render_keyring_view(
                                 cx.notify();
                             }),
                         ))
-                        .child(widgets::secondary_button(
+                        .child(widgets::icon_button_glyph(
                             ("keyring-del", ix),
-                            strings.action_delete,
+                            widgets::icons::DELETE,
+                            13.0,
                             &palette,
                             true,
                             cx.listener(move |this, _, _, cx| {

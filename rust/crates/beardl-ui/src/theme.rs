@@ -35,6 +35,13 @@ pub struct ThemePalette {
     pub status_error_fg: Rgba,
     pub pill_neutral_bg: Rgba,
     pub pill_neutral_fg: Rgba,
+    pub popup_bg: Rgba,
+    pub popup_border: Rgba,
+    pub control_bg: Rgba,
+    pub control_hover_bg: Rgba,
+    pub control_border: Rgba,
+    pub footer_bg: Rgba,
+    pub divider: Rgba,
 }
 
 impl ThemePalette {
@@ -72,6 +79,13 @@ impl ThemePalette {
             status_error_fg: rgb(0xf85149),
             pill_neutral_bg: rgba(0xffffff14),
             pill_neutral_fg: rgba(0xffffffc7),
+            popup_bg: rgb(0x2c2c34),
+            popup_border: rgba(0xffffff26),
+            control_bg: rgba(0xffffff0f),
+            control_hover_bg: rgba(0xffffff19),
+            control_border: rgba(0xffffff1c),
+            footer_bg: rgb(0x1a1a20),
+            divider: rgba(0xffffff14),
         }
     }
 
@@ -109,6 +123,13 @@ impl ThemePalette {
             status_error_fg: rgb(0xcf222e),
             pill_neutral_bg: rgba(0x0000000d),
             pill_neutral_fg: rgba(0x000000b3),
+            popup_bg: rgb(0xfcfcfc),
+            popup_border: rgba(0x0000001f),
+            control_bg: rgba(0xffffffd9),
+            control_hover_bg: rgba(0xf3f4f6ff),
+            control_border: rgba(0x0000001c),
+            footer_bg: rgb(0xf3f3f5),
+            divider: rgba(0x00000012),
         }
     }
 

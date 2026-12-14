@@ -31,9 +31,10 @@ is still required when the browser prompts for it.
 
 The accompanying Windows source change redirects new launches to the running
 instance and queues URL dialogs until startup and existing dialogs finish. This
-requires an application build containing that change; release 2026.5.147 does not
-contain it. Reload an unpacked Chrome extension after updating its folder. Editing
-this repository does not update the upstream Firefox store listing.
+requires an application build starting from `2026.5.148` (including `2026.5.156`);
+older releases such as `2026.5.147` do not contain it. Reload an unpacked Chrome
+extension after updating its folder. Editing this repository does not update the
+upstream Firefox store listing.
 
 Run `node --test tests/extension/handoff.test.cjs` for the mocked API checks.
 These checks do not replace testing native protocol activation in a browser.

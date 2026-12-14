@@ -75,9 +75,11 @@ verify startup crashes.
 The macOS app is ad-hoc signed, not Apple-notarized. Flatpak requires its referenced
 GNOME runtime. CI success does not establish visual or download correctness.
 
-Record user acceptance separately from checks performed by the maintainer. The user
-has confirmed that the latest reviewed release works correctly on Windows and macOS;
-this does not claim new screenshots or new resource measurements.
+Record user acceptance separately from checks performed by the maintainer. Historical
+baseline releases (such as `2026.5.145`) were confirmed working by the user on
+Windows and macOS; check [CURRENT_TASK.md](CURRENT_TASK.md) for the current
+release's runtime acceptance status. CI success does not claim new screenshots or
+new resource measurements.
 
 For future UI changes, before announcing a release as visually verified, test Arabic RTL, English LTR,
 caption controls, scrolling, normal downloads, Fast Download, playlists, and

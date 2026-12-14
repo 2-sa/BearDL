@@ -1,20 +1,21 @@
 # الحالة الحالية وخطوات الاستمرار
 
-آخر تحديث: 2026-11-16، بتوقيت الرياض. هذه الوثيقة هي المرجع الموحد للحالة والتسليم؛ دُمجت فيها تفاصيل وثيقة التسليم المؤرخة لتجنب تكرار المعلومات وتناقض حالتها.
+آخر تحديث: 2026-11-17، بتوقيت الرياض. هذه الوثيقة هي المرجع الموحد للحالة والتسليم؛ دُمجت فيها تفاصيل وثيقة التسليم المؤرخة لتجنب تكرار المعلومات وتناقض حالتها.
 
-## الطلب الحالي: إيقاف إنشاء ملفات `.description` تلقائيًا مع التنزيلات (macOS والمشترك)
+## الطلب الحالي: إيقاف إنشاء ملفات `.description` تلقائيًا مع التنزيلات (`2026.5.157` — macOS والمشترك)
 
-- **الإذن والحالة:** أذن المستخدم برفع التعديلات إلى `origin/main` لتشغيل فحوص CI وبناء تحديث لنسخة الماك (دون تثبيت أدوات محلية).
+- **الإذن والنتيجة:** أذن المستخدم برفع التعديلات إلى `origin/main` لتشغيل فحوص CI وبناء تحديث لنسخة الماك (دون تثبيت أدوات محلية)؛ رُفع الإصلاح في الكوميت `265a85c665361f422eb1a3cd43d1451390f60116` على `main`، ونُشر الإصدار [BearDL 2026.5.157](https://github.com/2-sa/BearDL/releases/tag/2026.5.157) بنجاح عبر [البناء 43784004006](https://github.com/2-sa/BearDL/actions/runs/43784004006) بجميع ملفات المنصات العشرة وبصمات `SHA256SUMS.txt`.
 - **السبب الجذري المشخّص:**
   1. **خلل في واجهة macOS/GTK ([`AddDownloadDialog.cs`](../Nickvision.Parabolic.GNOME/Views/AddDownloadDialog.cs#L294-L298)):** في `DownloadPlaylistAsync` كان المعامل `exportDescription` يمرّر `_playlistExportM3URow!.Active` خطأً بدل `_playlistExportDescriptionRow!.Active`، فكان تفعيل تصدير قائمة M3U يفعل `ExportDescription` قسرًا ويتجاهل مفتاح «تصدير الوصف إلى ملف».
   2. **التذكّر التلقائي والتنزيل السريع ([`AddDownloadDialogController.cs`](../Nickvision.Parabolic.Shared/Controllers/AddDownloadDialogController.cs)):** كان المُتحكّم يحفظ `PreviousExportDescription` في الإعدادات (`"ExportDescription"`) ويعيد قراءته في كل نافذة تنزيل جديدة وفي `AddFastDownloadsAsync` (الذي لا يعرض خيارًا لتعطيله)، فيستمر تمرير `--write-description` لـ`yt-dlp` مع كل تنزيل لاحق.
-- **التعديلات المنفّذة:**
+- **التعديلات المنفّذة (`265a85c6`):**
   - [`Nickvision.Parabolic.GNOME/Views/AddDownloadDialog.cs`](../Nickvision.Parabolic.GNOME/Views/AddDownloadDialog.cs#L296): تصحيح المعامل الثاني عشر في `DownloadPlaylistAsync` إلى `_playlistExportDescriptionRow!.Active`.
   - [`Nickvision.Parabolic.Shared/Controllers/AddDownloadDialogController.cs`](../Nickvision.Parabolic.Shared/Controllers/AddDownloadDialogController.cs#L36): ضبط `PreviousExportDescription => false;` (تجاهل أي قيمة قديمة عالقة في الإعدادات مثل `"ExportDescription": true`)، وضبط `ExportDescription = false` في `AddFastDownloadsAsync`، وإلغاء حفظ `PreviousExportDescription` في `AddPlaylistDownloadsAsync` و`AddSingleDownloadAsync` مع إبقاء التصدير يعمل لمرة واحدة عند تفعيله صراحةً في نافذة التنزيل، والإبقاء على خاصية `IConfigurationServiceExtensions.PreviousExportDescription` للتوافق.
   - [`tests/engine/RobustnessChecks.cs`](../tests/engine/RobustnessChecks.cs#L283-L443): إضافة اختبارات انحدار تغطي `PreviousExportDescription` و`AddFastDownloadsAsync` و`AddSingleDownloadAsync` و`AddPlaylistDownloadsAsync` وتمرير `--write-description` في `YtdlpExecutableService`.
 - **التحقق وحدوده:**
   - محليًا: مراجعة متقاطعة عبر الأدوار (`architect-scout` و`backend-core` و`frontend-ui` و`qa-reviewer`) ومطابقة توقيعات واجهات `Nickvision.Desktop` (`2026.5.3`) ونجاح `git diff --check`؛ لم يُشغَّل بناء `.NET` أو `EngineChecks` محليًا لعدم تثبيت `.NET SDK` على الجهاز.
-  - على CI والتجربة الفعلية: بانتظار نتائج فحوص CI وبناء حزمة macOS والتحقق الفعلي على جهاز المستخدم.
+  - على GitHub Actions: نجح [Spell Check (`43783741416`)](https://github.com/2-sa/BearDL/actions/runs/43783741416) و[Download and subtitle checks (`43783741393`)](https://github.com/2-sa/BearDL/actions/runs/43783741393) بجميع وظائفهما، واكتمل [البناء 43784004006](https://github.com/2-sa/BearDL/actions/runs/43784004006) بنجاح (`plugins`, `version`, `windows`, `macos`, `linux`, `release`) ونُشرت أصول `2026.5.157` الأحد عشر كلها غير فارغة.
+  - **المتبقي:** التجربة الفعلية لنسخة `BearDL 2026.5.157` على جهاز MacBook لدى المستخدم لتأكيد عدم إنشاء ملفات `.description`.
 
 ## طلب سابق مكتمل: إعادة الهوية، تحديث واجهة Windows، وإصلاح انهيار التشغيل (`2026.5.156`)
 

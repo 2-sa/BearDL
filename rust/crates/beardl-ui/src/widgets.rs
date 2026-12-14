@@ -156,7 +156,8 @@ pub fn text_input_content(
                 el.child(
                     div()
                         .absolute()
-                        .inset_y_0()
+                        .top_0()
+                        .bottom_0()
                         .when(caret_right, |c| c.right_0())
                         .when(!caret_right, |c| c.left_0())
                         .flex()

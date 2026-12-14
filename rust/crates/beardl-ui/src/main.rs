@@ -57,6 +57,7 @@ fn main() {
                     true
                 });
                 app.observe_window(window, cx);
+                window.focus(&app.root_focus);
                 if let Some(target) = target_on_open {
                     app.handle_launch_target(target, window, cx);
                 }

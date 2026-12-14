@@ -1965,7 +1965,7 @@ fn render_caption_buttons(
     is_rtl: bool,
     palette: &ThemePalette,
     window: &Window,
-    cx: &mut Context<BearDlApp>,
+    #[allow(unused_variables)] cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
     let hover_bg = palette.subtle_hover;
     let is_maximized = window.is_maximized();
@@ -1975,6 +1975,10 @@ fn render_caption_buttons(
         widgets::icons::CHROME_MAXIMIZE
     };
 
+    // On Windows, GPUI handles WindowControlArea::{Min, Max, Close} natively via
+    // WM_NCHITTEST + WM_NCLBUTTONDOWN + WM_NCLBUTTONUP (including maximize/restore
+    // toggle and Windows 11 Snap Layouts). Attaching `.on_click(...)` intercepts
+    // WM_NCLBUTTONUP and calling `window.zoom_window()` only calls SW_MAXIMIZE.
     let min_btn = div()
         .id("caption-minimize")
         .w(px(46.))
@@ -1984,14 +1988,15 @@ fn render_caption_buttons(
         .justify_center()
         .window_control_area(WindowControlArea::Min)
         .hover(move |s| s.bg(hover_bg))
-        .on_click(|_, window, _| {
-            window.minimize_window();
-        })
         .child(widgets::fluent_icon(
             widgets::icons::CHROME_MINIMIZE,
             10.0,
             palette.text,
         ));
+    #[cfg(not(target_os = "windows"))]
+    let min_btn = min_btn.on_click(|_, window, _| {
+        window.minimize_window();
+    });
 
     let max_btn = div()
         .id("caption-maximize")
@@ -2002,10 +2007,11 @@ fn render_caption_buttons(
         .justify_center()
         .window_control_area(WindowControlArea::Max)
         .hover(move |s| s.bg(hover_bg))
-        .on_click(|_, window, _| {
-            window.zoom_window();
-        })
         .child(widgets::fluent_icon(max_glyph, 10.0, palette.text));
+    #[cfg(not(target_os = "windows"))]
+    let max_btn = max_btn.on_click(|_, window, _| {
+        window.zoom_window();
+    });
 
     let close_btn = div()
         .id("caption-close")
@@ -2017,10 +2023,6 @@ fn render_caption_buttons(
         .window_control_area(WindowControlArea::Close)
         .text_color(palette.text)
         .hover(|s| s.bg(rgb(0xc42b1c)).text_color(rgb(0xffffff)))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.bridge.shutdown();
-            cx.quit();
-        }))
         .child(
             div()
                 .font_family(widgets::icons::FONT_FAMILY)
@@ -2028,6 +2030,11 @@ fn render_caption_buttons(
                 .line_height(px(10.))
                 .child(widgets::icons::CHROME_CLOSE),
         );
+    #[cfg(not(target_os = "windows"))]
+    let close_btn = close_btn.on_click(cx.listener(|this, _, _, cx| {
+        this.bridge.shutdown();
+        cx.quit();
+    }));
 
     let on_left = caption_buttons_on_left(is_rtl);
     rtl::row_dir(on_left, div().h_full().flex().items_center().flex_shrink_0())
@@ -2347,9 +2354,12 @@ pub fn render_shell(
         }
     };
 
+    // Keep `track_focus(&app.root_focus)` on the content container below the titlebar,
+    // NOT on `app-shell-root`: GPUI's `track_focus` calls `window.prevent_default()` on
+    // every bubbled MouseDown, which causes Windows `handle_nc_mouse_down_msg` to swallow
+    // WM_NCLBUTTONDOWN / WM_NCLBUTTONDBLCLK and break titlebar dragging and caption buttons.
     let mut root = div()
         .id("app-shell-root")
-        .track_focus(&app.root_focus)
         .size_full()
         .relative()
         .flex()
@@ -2362,7 +2372,15 @@ pub fn render_shell(
         .child(render_integrated_titlebar(
             app, is_rtl, &palette, strings, window, cx,
         ))
-        .child(div().w_full().flex_1().min_h(px(0.)).child(base_view));
+        .child(
+            div()
+                .id("app-shell-content")
+                .track_focus(&app.root_focus)
+                .w_full()
+                .flex_1()
+                .min_h(px(0.))
+                .child(base_view),
+        );
 
     if app.settings.layout_mode == LayoutMode::Classic
         && app.classic_menu != ClassicMenuOpen::None

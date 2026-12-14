@@ -17,7 +17,9 @@ use beardl_core::queue::DownloadManager;
 use beardl_core::recovery::RecoveryStore;
 use beardl_core::thumbnails::ThumbnailCache;
 use beardl_core::updater::{UpdateInfo, check_github_updates};
-use beardl_core::ytdlp::{discover_batch_entries, discover_media_with_settings};
+use beardl_core::ytdlp::{
+    discover_batch_entries_with_keyring, discover_media_with_settings,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -168,9 +170,25 @@ impl CoreBridge {
         path: PathBuf,
         credential: Option<CredentialPair>,
     ) -> async_channel::Receiver<Result<Vec<DiscoveryResult>, CoreError>> {
+        let allow_auto_keyring = self.settings().auto_use_keyring_credentials;
+        self.discover_batch_with_auto_keyring(path, credential, allow_auto_keyring)
+    }
+
+    pub fn discover_batch_with_auto_keyring(
+        &self,
+        path: PathBuf,
+        credential: Option<CredentialPair>,
+        allow_auto_keyring: bool,
+    ) -> async_channel::Receiver<Result<Vec<DiscoveryResult>, CoreError>> {
         let (tx, rx) = async_channel::bounded(1);
         let settings = self.settings();
         let tools = resolve_all_tools(&settings);
+        let keyring_entries =
+            if credential.is_none() && allow_auto_keyring && settings.auto_use_keyring_credentials {
+                self.keyring_list()
+            } else {
+                Vec::new()
+            };
 
         self.rt.spawn(async move {
             let result = match tools.ytdlp {
@@ -202,13 +220,14 @@ impl CoreBridge {
                                 let source_url = path.to_string_lossy().into_owned();
                                 match tokio::time::timeout(
                                     BATCH_DISCOVERY_TIMEOUT,
-                                    discover_batch_entries(
+                                    discover_batch_entries_with_keyring(
                                         &bin,
                                         &title,
                                         &source_url,
                                         &entries,
                                         &settings,
                                         credential.as_ref(),
+                                        &keyring_entries,
                                     ),
                                 )
                                 .await
@@ -248,10 +267,14 @@ impl CoreBridge {
         let manager = Arc::clone(&self.manager);
         let sem = Arc::clone(&self.fast_download_sem);
         let effective_cred = credential.or_else(|| {
-            self.keyring
-                .as_ref()
-                .and_then(|k| k.find_for_url(&url))
-                .map(|entry| entry.to_pair())
+            if settings.auto_use_keyring_credentials {
+                self.keyring
+                    .as_ref()
+                    .and_then(|k| k.find_for_url(&url))
+                    .map(|entry| entry.to_pair())
+            } else {
+                None
+            }
         });
 
         self.rt.spawn(async move {

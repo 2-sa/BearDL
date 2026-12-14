@@ -7,8 +7,7 @@ use crate::widgets;
 use beardl_core::keyring::CredentialEntry;
 use gpui::{
     Context, CursorStyle, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    MouseButton, ParentElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,6 +31,7 @@ pub struct KeyringViewState {
     pub show_form: bool,
     pub active_field: KeyringField,
     pub focus: FocusHandle,
+    pub caret_visible: bool,
 }
 
 impl KeyringViewState {
@@ -47,6 +47,7 @@ impl KeyringViewState {
             show_form: false,
             active_field: KeyringField::Name,
             focus: cx.focus_handle(),
+            caret_visible: true,
         }
     }
 
@@ -123,21 +124,15 @@ fn render_keyring_field_box(
                         cx.notify();
                     }),
                 )
-                .child(if display_text.is_empty() {
-                    rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.muted))
-                        .child(placeholder)
-                        .into_any_element()
-                } else if is_ltr {
-                    rtl::ltr_chip(display_text, palette.text)
-                        .text_sm()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .into_any_element()
-                } else {
-                    rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.text))
-                        .child(display_text)
-                        .into_any_element()
-                }),
+                .child(widgets::text_input_content(
+                    &display_text,
+                    placeholder,
+                    active,
+                    state.caret_visible,
+                    is_ltr,
+                    is_rtl,
+                    &palette,
+                )),
         )
 }
 
@@ -157,7 +152,7 @@ pub fn filter_credentials<'a>(
         .collect()
 }
 
-pub fn render_keyring_view(
+pub fn render_keyring_dialog(
     state: &KeyringViewState,
     is_rtl: bool,
     palette: ThemePalette,
@@ -165,49 +160,10 @@ pub fn render_keyring_view(
     window: &Window,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
-    let header = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3(),
-    )
-    .child(
-        rtl::row_dir(is_rtl, div().flex().items_center().gap_2p5())
-            .child(widgets::fluent_icon(
-                widgets::icons::KEY,
-                18.0,
-                palette.accent,
-            ))
-            .child(
-                rtl::text_dir(
-                    is_rtl,
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(palette.text),
-                )
-                .child(strings.keyring_title),
-            ),
-    )
-    .child(widgets::primary_button(
-        "keyring-add-btn",
-        strings.keyring_add,
-        &palette,
-        true,
-        cx.listener(|this, _, window, cx| {
-            this.keyring_view.open_new_form();
-            window.focus(&this.keyring_view.focus);
-            cx.notify();
-        }),
-    ));
-
     let mut root = div()
         .id("keyring-root")
         .track_focus(&state.focus)
-        .size_full()
+        .w_full()
         .flex()
         .flex_col()
         .gap_3()
@@ -238,21 +194,16 @@ pub fn render_keyring_view(
                 }
                 _ => {}
             }
-        }))
-        .child(header);
+        }));
 
     let search_focused = state.focus.is_focused(window) && state.active_field == KeyringField::Search;
-    let search_placeholder = if is_rtl {
-        "ابحث في سلسلة المفاتيح"
-    } else {
-        "Search keyring"
-    };
     let search_box = rtl::row_dir(
         is_rtl,
         div()
             .w_full()
+            .min_h(px(36.))
             .px_3()
-            .py_2()
+            .py_1p5()
             .rounded(px(8.))
             .bg(palette.input_bg)
             .border_1()
@@ -276,29 +227,22 @@ pub fn render_keyring_view(
             cx.notify();
         }),
     )
-    .child(if state.search.is_empty() {
-        rtl::text_dir(
+    .child(widgets::fluent_icon(
+        widgets::icons::SEARCH,
+        13.0,
+        palette.muted,
+    ))
+    .child(
+        div().flex_1().min_w(px(0.)).child(widgets::text_input_content(
+            &state.search,
+            strings.keyring_search_placeholder,
+            search_focused,
+            state.caret_visible,
+            false,
             is_rtl,
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .text_sm()
-                .text_color(palette.muted),
-        )
-        .child(search_placeholder)
-        .into_any_element()
-    } else {
-        rtl::text_dir(
-            is_rtl,
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .text_sm()
-                .text_color(palette.text),
-        )
-        .child(state.search.clone())
-        .into_any_element()
-    })
+            &palette,
+        )),
+    )
     .when(!state.search.is_empty(), |row| {
         row.child(widgets::icon_button_glyph(
             "keyring-search-clear",
@@ -312,6 +256,45 @@ pub fn render_keyring_view(
             }),
         ))
     });
+
+    root = root.child(
+        rtl::align_start(
+            is_rtl,
+            div()
+                .w_full()
+                .p_3()
+                .rounded(px(12.))
+                .bg(palette.elevated_bg)
+                .border_1()
+                .border_color(palette.border)
+                .flex()
+                .flex_col()
+                .gap_3(),
+        )
+        .child(search_box)
+        .child(
+            widgets::secondary_button(
+                "keyring-add-btn",
+                "",
+                &palette,
+                true,
+                cx.listener(|this, _, window, cx| {
+                    this.keyring_view.open_new_form();
+                    window.focus(&this.keyring_view.focus);
+                    cx.notify();
+                }),
+            )
+            .child(
+                rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
+                    .child(widgets::fluent_icon(
+                        widgets::icons::ADD,
+                        14.0,
+                        palette.text,
+                    ))
+                    .child(strings.keyring_add),
+            ),
+        ),
+    );
 
     if state.show_form {
         let can_save = !state.name_input.trim().is_empty() || !state.username_input.trim().is_empty();
@@ -417,26 +400,36 @@ pub fn render_keyring_view(
         );
     }
 
-    root = root.child(search_box);
-
     let filtered = filter_credentials(&state.entries, &state.search);
 
     if filtered.is_empty() {
+        let is_search_empty = !state.search.trim().is_empty();
+        let (empty_glyph, empty_label) = if is_search_empty {
+            (widgets::icons::SEARCH, strings.no_search_results)
+        } else {
+            (widgets::icons::KEY, strings.keyring_empty)
+        };
         root = root.child(
-            rtl::align_start(
-                is_rtl,
-                div()
-                    .w_full()
-                    .p_6()
-                    .rounded(px(12.))
-                    .bg(palette.card_bg)
-                    .border_1()
-                    .border_color(palette.border),
-            )
-            .child(
-                rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.muted))
-                    .child(strings.keyring_empty),
-            ),
+            div()
+                .w_full()
+                .p_6()
+                .rounded(px(12.))
+                .bg(palette.card_bg)
+                .border_1()
+                .border_color(palette.border)
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .child(widgets::fluent_icon(empty_glyph, 24.0, palette.muted))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_center()
+                        .text_color(palette.muted)
+                        .child(empty_label),
+                ),
         );
     } else {
         let mut list = div().w_full().flex().flex_col().gap_2();
@@ -480,10 +473,11 @@ pub fn render_keyring_view(
                     }),
                 )
                 .child(
-                    rtl::row_dir(is_rtl, div().flex().items_center().gap_2().flex_shrink_0())
-                        .child(widgets::secondary_button(
+                    rtl::row_dir(is_rtl, div().flex().items_center().gap_1().flex_shrink_0())
+                        .child(widgets::icon_button_glyph(
                             ("keyring-edit", ix),
-                            strings.action_edit,
+                            widgets::icons::EDIT,
+                            13.0,
                             &palette,
                             true,
                             cx.listener(move |this, _, window, cx| {
@@ -505,18 +499,32 @@ pub fn render_keyring_view(
                 ),
             );
         }
-        root = root.child(
-            div()
-                .id("keyring-scroll")
-                .w_full()
-                .flex_1()
-                .min_h(px(0.))
-                .overflow_y_scroll()
-                .child(list),
-        );
+        root = root.child(list);
     }
 
-    root
+    let card = widgets::winui_dialog_shell(
+        498.0,
+        620.0,
+        strings.keyring_title,
+        None,
+        "keyring-dialog-close-btn",
+        is_rtl,
+        &palette,
+        cx.listener(|this, _, _, cx| {
+            this.close_info_modals(cx);
+        }),
+        root.into_any_element(),
+        None,
+    );
+
+    widgets::modal_backdrop(
+        "keyring-modal-backdrop",
+        &palette,
+        card,
+        cx.listener(|this, _, _, cx| {
+            this.close_info_modals(cx);
+        }),
+    )
 }
 
 #[cfg(test)]

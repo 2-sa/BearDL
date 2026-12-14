@@ -83,6 +83,7 @@ pub struct SettingsViewState {
     pub pp_args_focus: FocusHandle,
     pub availability: ToolAvailability,
     pub status_message: Option<(bool, String)>,
+    pub caret_visible: bool,
 }
 
 fn trimmed_optional_path(raw: &str) -> Option<PathBuf> {
@@ -256,6 +257,7 @@ impl SettingsViewState {
                 aria2c_found: false,
             },
             status_message: None,
+            caret_visible: true,
         };
         state.sync_from_settings(settings);
         state.recheck_tools();
@@ -481,7 +483,7 @@ fn render_stacked_card_with_icon(
             .flex()
             .flex_col()
             .gap_2()
-            .rounded(px(8.))
+            .rounded(px(12.))
             .px(px(16.))
             .py(px(12.))
             .bg(palette.card_bg)
@@ -492,6 +494,7 @@ fn render_stacked_card_with_icon(
     .child(div().w_full().child(control))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_text_input(
     id: &'static str,
     field: SettingsField,
@@ -500,6 +503,7 @@ fn render_text_input(
     focus_handle: &FocusHandle,
     is_ltr_content: bool,
     enabled: bool,
+    caret_visible: bool,
     is_rtl: bool,
     palette: &ThemePalette,
     window: &Window,
@@ -546,66 +550,41 @@ fn render_text_input(
                     };
 
                     let target = this.settings_view.field_mut(field);
-                    if apply_field_keystroke(target, event, pasted.as_deref()) {
-                        if field == SettingsField::SpeedLimitKib {
-                            target.retain(|c| c.is_ascii_digit());
+                    match apply_text_keystroke(target, ks, pasted.as_deref(), true) {
+                        TextKeyAction::Changed | TextKeyAction::Cleared => {
+                            if field == SettingsField::SpeedLimitKib {
+                                target.retain(|c| c.is_ascii_digit());
+                            }
+                            cx.stop_propagation();
+                            this.settings_view.status_message = None;
+                            cx.notify();
                         }
-                        cx.stop_propagation();
-                        this.settings_view.status_message = None;
-                        cx.notify();
+                        TextKeyAction::Submit => {
+                            cx.stop_propagation();
+                            if matches!(field, SettingsField::PpName | SettingsField::PpArgs) {
+                                if let Some(next) =
+                                    this.settings_view.build_settings_with_saved_pp()
+                                {
+                                    this.update_app_settings(next, cx);
+                                }
+                            } else {
+                                this.save_settings_form(cx);
+                            }
+                        }
+                        TextKeyAction::Ignored => {}
                     }
                 }))
         })
         .when(!enabled, |el| el.opacity(0.45))
-        .child(if value.is_empty() {
-            if is_ltr_content && placeholder.is_ascii() {
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_sm()
-                    .child(rtl::ltr_chip(placeholder, palette.muted))
-                    .into_any_element()
-            } else {
-                rtl::text_dir(
-                    is_rtl,
-                    div()
-                        .w_full()
-                        .text_sm()
-                        .text_color(palette.muted)
-                        .overflow_hidden()
-                        .whitespace_nowrap(),
-                )
-                .child(placeholder)
-                .into_any_element()
-            }
-        } else if is_ltr_content {
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_sm()
-                .child(rtl::ltr_chip(value.to_string(), palette.text))
-                .into_any_element()
-        } else {
-            rtl::text_dir(
-                is_rtl,
-                div()
-                    .w_full()
-                    .text_sm()
-                    .text_color(palette.text)
-                    .overflow_hidden()
-                    .whitespace_nowrap(),
-            )
-            .child(value.to_string())
-            .into_any_element()
-        })
+        .child(widgets::text_input_content(
+            value,
+            placeholder,
+            is_focused,
+            caret_visible,
+            is_ltr_content,
+            is_rtl,
+            palette,
+        ))
 }
 
 fn render_tool_badge(
@@ -1138,6 +1117,7 @@ fn render_downloads_tab(
                 &state.download_dir_focus,
                 true,
                 true,
+                state.caret_visible,
                 is_rtl,
                 &palette,
                 window,
@@ -1189,6 +1169,21 @@ fn render_downloads_tab(
             cx.listener(|this, _, _, cx| {
                 let mut next = this.settings_view.to_settings();
                 next.warn_before_duplicate_download = !next.warn_before_duplicate_download;
+                this.update_app_settings(next, cx);
+            }),
+        ))
+        .child(widgets::settings_toggle_card_with_icon(
+            "settings-auto-use-keyring",
+            Some(widgets::icons::KEY),
+            strings.auto_use_keyring_label,
+            Some(strings.auto_use_keyring_desc),
+            state.draft.auto_use_keyring_credentials,
+            is_rtl,
+            true,
+            &palette,
+            cx.listener(|this, _, _, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.auto_use_keyring_credentials = !next.auto_use_keyring_credentials;
                 this.update_app_settings(next, cx);
             }),
         ))
@@ -1393,6 +1388,7 @@ fn render_downloads_tab(
         ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_tool_path_card(
     id_prefix: &'static str,
     label: &'static str,
@@ -1401,6 +1397,7 @@ fn render_tool_path_card(
     placeholder: &'static str,
     focus_handle: &FocusHandle,
     found: bool,
+    caret_visible: bool,
     is_rtl: bool,
     palette: &ThemePalette,
     strings: &'static Strings,
@@ -1451,49 +1448,28 @@ fn render_tool_path_card(
                 None
             };
             let target = this.settings_view.field_mut(field);
-            if apply_field_keystroke(target, event, pasted.as_deref()) {
-                cx.stop_propagation();
-                this.settings_view.status_message = None;
-                cx.notify();
+            match apply_text_keystroke(target, ks, pasted.as_deref(), true) {
+                TextKeyAction::Changed | TextKeyAction::Cleared => {
+                    cx.stop_propagation();
+                    this.settings_view.status_message = None;
+                    cx.notify();
+                }
+                TextKeyAction::Submit => {
+                    cx.stop_propagation();
+                    this.save_settings_form(cx);
+                }
+                TextKeyAction::Ignored => {}
             }
         }))
-        .child(if value.is_empty() {
-            if placeholder.is_ascii() {
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_sm()
-                    .child(rtl::ltr_chip(placeholder, palette.muted))
-                    .into_any_element()
-            } else {
-                rtl::text_dir(
-                    is_rtl,
-                    div()
-                        .w_full()
-                        .text_sm()
-                        .text_color(palette.muted)
-                        .overflow_hidden()
-                        .whitespace_nowrap(),
-                )
-                .child(placeholder)
-                .into_any_element()
-            }
-        } else {
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_sm()
-                .child(rtl::ltr_chip(value.to_string(), palette.text))
-                .into_any_element()
-        });
+        .child(widgets::text_input_content(
+            value,
+            placeholder,
+            is_focused,
+            caret_visible,
+            true,
+            is_rtl,
+            palette,
+        ));
 
     rtl::align_start(
         is_rtl,
@@ -1619,6 +1595,7 @@ fn render_downloader_tab(
                 &state.speed_limit_focus,
                 true,
                 speed_enabled,
+                state.caret_visible,
                 is_rtl,
                 &palette,
                 window,
@@ -1722,16 +1699,8 @@ fn render_downloader_tab(
         .into_any_element(),
     ];
 
-    let advanced_title = if is_rtl {
-        "الإعدادات المتقدمة ومسارات الأدوات"
-    } else {
-        "Advanced & Executable Paths"
-    };
-    let advanced_subtitle = if is_rtl {
-        "وسائط yt-dlp المخصصة ومسارات yt-dlp وFFmpeg وDeno وaria2c"
-    } else {
-        "Custom yt-dlp arguments and tool executable paths"
-    };
+    let advanced_title = strings.settings_advanced_tools_title;
+    let advanced_subtitle = strings.settings_advanced_tools_subtitle;
     let advanced_children = vec![
         rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1p5())
             .child(
@@ -1753,6 +1722,7 @@ fn render_downloader_tab(
                 &state.discovery_args_focus,
                 true,
                 true,
+                state.caret_visible,
                 is_rtl,
                 &palette,
                 window,
@@ -1779,6 +1749,7 @@ fn render_downloader_tab(
                 &state.download_args_focus,
                 true,
                 true,
+                state.caret_visible,
                 is_rtl,
                 &palette,
                 window,
@@ -1793,6 +1764,7 @@ fn render_downloader_tab(
             strings.ytdlp_path_placeholder,
             &state.ytdlp_focus,
             state.availability.ytdlp_found,
+            state.caret_visible,
             is_rtl,
             &palette,
             strings,
@@ -1817,6 +1789,7 @@ fn render_downloader_tab(
             strings.ffmpeg_path_placeholder,
             &state.ffmpeg_focus,
             state.availability.ffmpeg_found,
+            state.caret_visible,
             is_rtl,
             &palette,
             strings,
@@ -1841,6 +1814,7 @@ fn render_downloader_tab(
             "deno",
             &state.deno_focus,
             state.availability.deno_found,
+            state.caret_visible,
             is_rtl,
             &palette,
             strings,
@@ -1865,6 +1839,7 @@ fn render_downloader_tab(
             "aria2c",
             &state.aria2c_focus,
             state.availability.aria2c_found,
+            state.caret_visible,
             is_rtl,
             &palette,
             strings,
@@ -1969,6 +1944,7 @@ fn render_downloader_tab(
                 &state.proxy_url_focus,
                 true,
                 true,
+                state.caret_visible,
                 is_rtl,
                 &palette,
                 window,
@@ -2411,7 +2387,7 @@ fn render_converter_tab(
                 div()
                     .w_full()
                     .p_4()
-                    .rounded(px(8.))
+                    .rounded(px(12.))
                     .bg(palette.card_bg)
                     .border_1()
                     .border_color(palette.accent_subtle_border)
@@ -2449,6 +2425,7 @@ fn render_converter_tab(
                             &state.pp_name_focus,
                             false,
                             true,
+                            state.caret_visible,
                             is_rtl,
                             &palette,
                             window,
@@ -2521,6 +2498,7 @@ fn render_converter_tab(
                             &state.pp_args_focus,
                             true,
                             true,
+                            state.caret_visible,
                             is_rtl,
                             &palette,
                             window,
@@ -2563,7 +2541,7 @@ fn render_converter_tab(
                 div()
                     .w_full()
                     .p_4()
-                    .rounded(px(8.))
+                    .rounded(px(12.))
                     .bg(palette.card_bg)
                     .border_1()
                     .border_color(palette.border),
@@ -2586,7 +2564,7 @@ fn render_converter_tab(
                         .justify_between()
                         .gap_3()
                         .p_3()
-                        .rounded(px(8.))
+                        .rounded(px(12.))
                         .bg(palette.card_bg)
                         .border_1()
                         .border_color(palette.border),
@@ -2618,10 +2596,11 @@ fn render_converter_tab(
                     ),
                 )
                 .child(
-                    rtl::row_dir(is_rtl, div().flex().items_center().gap_2().flex_shrink_0())
-                        .child(widgets::secondary_button(
+                    rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5().flex_shrink_0())
+                        .child(widgets::icon_button_glyph(
                             ("settings-pp-edit", ix),
-                            strings.action_edit,
+                            widgets::icons::EDIT,
+                            14.0,
                             &palette,
                             true,
                             cx.listener(move |this, _, window, cx| {
@@ -2672,7 +2651,7 @@ pub fn render_settings_view(
             .w_full()
             .px(px(18.))
             .py(px(14.))
-            .rounded(px(8.))
+            .rounded(px(12.))
             .bg(palette.card_bg)
             .border_1()
             .border_color(palette.border)
@@ -2921,6 +2900,7 @@ mod tests {
             download_dir: PathBuf::from("D:\\Media"),
             fast_download: true,
             warn_before_duplicate_download: false,
+            auto_use_keyring_credentials: false,
             max_concurrent_downloads: 7,
             overwrite_existing_files: false,
             limit_characters: false,
@@ -2970,6 +2950,7 @@ mod tests {
         assert_eq!(normalized.download_dir, PathBuf::from("D:\\Media"));
         assert!(normalized.fast_download);
         assert!(!normalized.warn_before_duplicate_download);
+        assert!(!normalized.auto_use_keyring_credentials);
         assert_eq!(normalized.max_concurrent_downloads, 7);
         assert!(!normalized.overwrite_existing_files);
         assert!(!normalized.limit_characters);

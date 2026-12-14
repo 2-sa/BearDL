@@ -5,7 +5,7 @@ use crate::rtl;
 use crate::theme::ThemePalette;
 use crate::widgets;
 use beardl_core::error::CoreError;
-use beardl_core::keyring::CredentialEntry;
+use beardl_core::keyring::{CredentialEntry, find_matching_credential};
 use beardl_core::models::{
     AppSettings, CredentialPair, DiscoveryResult, DownloadRequest, Language, MediaFileType,
     MediaInfo, PlaylistInfo, QualityPreset, SubtitleLanguage, TimeFrame,
@@ -272,6 +272,7 @@ pub struct AddDownloadState {
     pub url_input: String,
     pub url_focus: FocusHandle,
     pub input_focus: FocusHandle,
+    pub caret_visible: bool,
     pub is_discovering: bool,
     pub discovery_error: Option<CoreError>,
     pub discovered: Option<MediaInfo>,
@@ -316,6 +317,7 @@ pub struct AddDownloadState {
     pub timeframe_error: bool,
 
     pub use_authentication: bool,
+    pub auth_user_override: bool,
     pub selected_credential_id: Option<String>,
     pub manual_username: String,
     pub manual_password: String,
@@ -339,6 +341,7 @@ impl AddDownloadState {
             url_input: String::new(),
             url_focus,
             input_focus,
+            caret_visible: true,
             is_discovering: false,
             discovery_error: None,
             discovered: None,
@@ -384,6 +387,7 @@ impl AddDownloadState {
             timeframe_error: false,
 
             use_authentication: false,
+            auth_user_override: false,
             selected_credential_id: None,
             manual_username: String::new(),
             manual_password: String::new(),
@@ -473,10 +477,27 @@ impl AddDownloadState {
         self.timeframe_error = false;
 
         self.use_authentication = false;
+        self.auth_user_override = false;
         self.selected_credential_id = None;
         self.manual_username.clear();
         self.manual_password.clear();
         self.thumbnail_image = None;
+        self.sync_auto_credential(settings.auto_use_keyring_credentials);
+    }
+
+    pub fn sync_auto_credential(&mut self, auto_use: bool) {
+        if !auto_use || self.auth_user_override {
+            return;
+        }
+        if let Some(entry) =
+            find_matching_credential(&self.available_credentials, &self.url_input)
+        {
+            self.use_authentication = true;
+            self.selected_credential_id = Some(entry.id.clone());
+        } else {
+            self.selected_credential_id = None;
+            self.use_authentication = false;
+        }
     }
 
     pub fn apply_discovery_result(
@@ -928,6 +949,15 @@ impl AddDownloadState {
                     .filter(|p| !p.as_os_str().is_empty())
                     .unwrap_or_else(|| save_dir.clone());
 
+                let item_credential = credential.clone().or_else(|| {
+                    if settings.auto_use_keyring_credentials && !self.auth_user_override {
+                        find_matching_credential(keyring_entries, &item.url)
+                            .map(CredentialEntry::to_pair)
+                    } else {
+                        None
+                    }
+                });
+
                 requests.push(DownloadRequest {
                     url: item.url.clone(),
                     title: if self.playlist_number_titles {
@@ -946,7 +976,7 @@ impl AddDownloadState {
                     export_description: self.export_description,
                     exclude_from_history: self.exclude_from_history,
                     time_frame,
-                    credential: credential.clone(),
+                    credential: item_credential,
                     post_processor_arg: post_processor_arg.clone(),
                     thumbnail_url: item.thumbnail_url.clone(),
                     duration_secs: item.duration_secs,
@@ -995,6 +1025,15 @@ impl AddDownloadState {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(save_dir);
 
+            let single_credential = credential.or_else(|| {
+                if settings.auto_use_keyring_credentials && !self.auth_user_override {
+                    find_matching_credential(keyring_entries, &info.url)
+                        .map(CredentialEntry::to_pair)
+                } else {
+                    None
+                }
+            });
+
             let req = DownloadRequest {
                 url: info.url.clone(),
                 title: info.title.clone(),
@@ -1009,7 +1048,7 @@ impl AddDownloadState {
                 export_description: self.export_description,
                 exclude_from_history: self.exclude_from_history,
                 time_frame,
-                credential,
+                credential: single_credential,
                 post_processor_arg,
                 thumbnail_url: info.thumbnail_url.clone(),
                 duration_secs: info.duration_secs,
@@ -1105,6 +1144,12 @@ fn handle_secondary_key_down(
 
     match apply_text_keystroke(buf, ks, pasted.as_deref(), false) {
         TextKeyAction::Changed | TextKeyAction::Cleared => {
+            if matches!(
+                field,
+                AddInputField::ManualUsername | AddInputField::ManualPassword
+            ) {
+                this.add_download.auth_user_override = true;
+            }
             if matches!(field, AddInputField::StartTime | AddInputField::EndTime) {
                 this.add_download.validate_single_timeframe();
             }
@@ -1183,47 +1228,15 @@ fn render_text_input_box(
                     cx.notify();
                 }),
             )
-            .child(if display_text.is_empty() {
-                if is_ltr && placeholder.is_ascii() {
-                    rtl::ltr_chip(placeholder.to_string(), palette.muted)
-                        .w_full()
-                        .text_sm()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .into_any_element()
-                } else {
-                    rtl::text_dir(
-                        is_rtl,
-                        div()
-                            .w_full()
-                            .text_sm()
-                            .text_color(palette.muted)
-                            .overflow_hidden()
-                            .whitespace_nowrap(),
-                    )
-                    .child(placeholder.to_string())
-                    .into_any_element()
-                }
-            } else if is_ltr {
-                rtl::ltr_chip(display_text, palette.text)
-                    .w_full()
-                    .text_sm()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .into_any_element()
-            } else {
-                rtl::text_dir(
-                    is_rtl,
-                    div()
-                        .w_full()
-                        .text_sm()
-                        .text_color(palette.text)
-                        .overflow_hidden()
-                        .whitespace_nowrap(),
-                )
-                .child(display_text)
-                .into_any_element()
-            }),
+            .child(widgets::text_input_content(
+                &display_text,
+                placeholder,
+                active,
+                state.caret_visible,
+                is_ltr,
+                is_rtl,
+                &palette,
+            )),
     )
 }
 
@@ -1271,9 +1284,10 @@ fn render_save_folder_row(
                                 .overflow_hidden(),
                         ),
                 )
-                .child(widgets::secondary_button(
+                .child(widgets::icon_button_glyph(
                     (id_prefix, 1usize),
-                    strings.browse_label,
+                    widgets::icons::FOLDER,
+                    15.0,
                     &palette,
                     true,
                     cx.listener(|this, _, _, cx| {
@@ -1562,10 +1576,13 @@ fn render_checkbox_indicator(checked: bool, palette: &ThemePalette) -> impl Into
         .flex()
         .items_center()
         .justify_center()
-        .text_xs()
-        .font_weight(FontWeight::BOLD)
-        .text_color(rgb(0xffffff))
-        .child(if checked { "✓" } else { "" })
+        .when(checked, |el| {
+            el.child(widgets::fluent_icon(
+                widgets::icons::CHECKMARK,
+                11.0,
+                rgb(0xffffff),
+            ))
+        })
 }
 
 fn render_subtitles_tab(
@@ -1606,7 +1623,7 @@ fn render_subtitles_tab(
     let subs_for_none = subtitles.to_vec();
     let filtered = filter_subtitles(subtitles, &state.subtitle_search);
     let selected_set: HashSet<&str> = state.selected_subtitles.iter().map(String::as_str).collect();
-    let auto_badge = if is_rtl { "تلقائي" } else { "Auto" };
+    let auto_badge = strings.subtitle_auto_badge;
 
     let mut col = rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_2p5())
         .child(
@@ -1819,8 +1836,23 @@ fn tab_pill(
         )
 }
 
-fn back_label(is_rtl: bool) -> &'static str {
-    if is_rtl { "→ رجوع" } else { "← Back" }
+fn render_back_button(
+    id: &'static str,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    strings: &'static Strings,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let glyph = if is_rtl {
+        widgets::icons::FORWARD
+    } else {
+        widgets::icons::BACK
+    };
+    widgets::secondary_button(id, "", palette, true, on_click).child(
+        rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
+            .child(widgets::fluent_icon(glyph, 12.0, palette.text))
+            .child(strings.action_back),
+    )
 }
 
 fn render_url_input_stage(
@@ -1888,35 +1920,28 @@ fn render_url_input_stage(
                 UrlKeyOutcome::Submit => {
                     cx.stop_propagation();
                     sync_thumbnail_and_credentials(this, cx);
+                    this.add_download
+                        .sync_auto_credential(this.settings.auto_use_keyring_credentials);
                     this.start_discovery(cx);
                 }
                 UrlKeyOutcome::Changed => {
+                    this.add_download
+                        .sync_auto_credential(this.settings.auto_use_keyring_credentials);
                     cx.stop_propagation();
                     cx.notify();
                 }
                 UrlKeyOutcome::Ignored => {}
             }
         }))
-        .child(if state.url_input.is_empty() {
-            rtl::text_dir(
-                is_rtl,
-                div()
-                    .w_full()
-                    .text_sm()
-                    .text_color(palette.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap(),
-            )
-            .child(strings.url_placeholder)
-            .into_any_element()
-        } else {
-            rtl::ltr_chip(state.url_input.clone(), palette.text)
-                .w_full()
-                .text_sm()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .into_any_element()
-        });
+        .child(widgets::text_input_content(
+            &state.url_input,
+            strings.url_placeholder,
+            url_focused,
+            state.caret_visible,
+            true,
+            is_rtl,
+            &palette,
+        ));
 
     let paste_hover = palette.subtle_hover;
     let paste_btn = div()
@@ -1940,6 +1965,8 @@ fn render_url_input_stage(
                     this.add_download.url_input = cleaned;
                     this.add_download.discovery_error = None;
                     this.add_download.active_field = AddInputField::Url;
+                    this.add_download
+                        .sync_auto_credential(this.settings.auto_use_keyring_credentials);
                     window.focus(&this.add_download.url_focus);
                     cx.notify();
                 }
@@ -2015,6 +2042,17 @@ fn render_url_input_stage(
                 .gap_2(),
         )
         .child(
+            rtl::text_dir(
+                is_rtl,
+                div()
+                    .w_full()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.muted),
+            )
+            .child(strings.url_label),
+        )
+        .child(
             rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
                 .child(url_box)
                 .child(paste_btn),
@@ -2069,6 +2107,7 @@ fn render_url_input_stage(
         true,
         &palette,
         cx.listener(|this, _, _, cx| {
+            this.add_download.auth_user_override = true;
             this.add_download.use_authentication = !this.add_download.use_authentication;
             sync_thumbnail_and_credentials(this, cx);
             cx.notify();
@@ -2081,6 +2120,7 @@ fn render_url_input_stage(
         let mut cred_items = vec![widgets::ComboItem::new(
             strings.manual_credential,
             cx.listener(|this, _, _, cx| {
+                this.add_download.auth_user_override = true;
                 this.add_download.selected_credential_id = None;
                 this.close_dropdown(cx);
                 cx.notify();
@@ -2101,6 +2141,7 @@ fn render_url_input_stage(
             cred_items.push(widgets::ComboItem::new(
                 label,
                 cx.listener(move |this, _, _, cx| {
+                    this.add_download.auth_user_override = true;
                     this.add_download.selected_credential_id = Some(cred_id.clone());
                     this.close_dropdown(cx);
                     cx.notify();
@@ -2184,39 +2225,41 @@ fn render_url_input_stage(
         root = root.child(auth_card);
     }
 
-    root = root
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-download-imm-video",
-            Some(widgets::icons::VIDEO),
-            strings.download_immediately_video,
-            None,
-            state.download_immediately_video,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.toggle_download_immediately_video();
-                cx.notify();
-            }),
-        ))
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-download-imm-audio",
-            Some(widgets::icons::AUDIO),
-            strings.download_immediately_audio,
-            if state.download_immediately_video || state.download_immediately_audio {
-                Some(strings.download_immediately_hint)
-            } else {
-                None
-            },
-            state.download_immediately_audio,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.toggle_download_immediately_audio();
-                cx.notify();
-            }),
-        ));
+    if !settings.fast_download {
+        root = root
+            .child(widgets::settings_toggle_card_with_icon(
+                "add-download-imm-video",
+                Some(widgets::icons::VIDEO),
+                strings.download_immediately_video,
+                None,
+                state.download_immediately_video,
+                is_rtl,
+                true,
+                &palette,
+                cx.listener(|this, _, _, cx| {
+                    this.add_download.toggle_download_immediately_video();
+                    cx.notify();
+                }),
+            ))
+            .child(widgets::settings_toggle_card_with_icon(
+                "add-download-imm-audio",
+                Some(widgets::icons::AUDIO),
+                strings.download_immediately_audio,
+                if state.download_immediately_video || state.download_immediately_audio {
+                    Some(strings.download_immediately_hint)
+                } else {
+                    None
+                },
+                state.download_immediately_audio,
+                is_rtl,
+                true,
+                &palette,
+                cx.listener(|this, _, _, cx| {
+                    this.add_download.toggle_download_immediately_audio();
+                    cx.notify();
+                }),
+            ));
+    }
 
     let footer = rtl::row_dir(
         is_rtl,
@@ -2307,11 +2350,11 @@ fn render_discovering_stage(
         div().w_full().flex().items_center().gap_2(),
     )
     .child(
-        widgets::secondary_button(
+        render_back_button(
             "add-discovering-back-btn",
-            back_label(is_rtl),
+            is_rtl,
             &palette,
-            true,
+            strings,
             cx.listener(|this, _, window, cx| {
                 this.add_download.is_discovering = false;
                 this.add_download.stage = AddStage::UrlInput;
@@ -2416,9 +2459,10 @@ fn render_single_general_tab(
                             window,
                             cx,
                         )))
-                        .child(widgets::secondary_button(
+                        .child(widgets::icon_button_glyph(
                             "add-single-revert-btn",
-                            strings.revert_to_title,
+                            widgets::icons::UNDO,
+                            15.0,
                             &palette,
                             true,
                             cx.listener(|this, _, _, cx| {
@@ -2563,11 +2607,7 @@ fn render_single_advanced_tab(
     let state = &app.add_download;
     let settings = &app.settings;
     let viewport = window.viewport_size();
-    let tf_err_msg = if is_rtl {
-        "تنسيق الوقت غير صالح أو يتجاوز المدة الإجمالية (HH:MM:SS)"
-    } else {
-        "Invalid time frame or exceeds media duration (HH:MM:SS)"
-    };
+    let tf_err_msg = strings.timeframe_invalid_error;
 
     let mut time_row = rtl::row_dir(is_rtl, div().w_full().flex().items_start().gap_3())
         .child(div().flex_1().min_w(px(0.)).child(render_text_input_box(
@@ -2810,11 +2850,11 @@ fn render_single_config_stage(
             this.close_add_download_modal(cx);
         }),
     ))
-    .child(widgets::secondary_button(
+    .child(render_back_button(
         "add-single-back-btn",
-        back_label(is_rtl),
+        is_rtl,
         &palette,
-        true,
+        strings,
         cx.listener(|this, _, window, cx| {
             this.close_dropdown(cx);
             this.add_download.discovered = None;
@@ -3031,7 +3071,7 @@ fn render_playlist_items_tab(
         .filter_map(|(_, item)| item.duration_secs)
         .sum();
 
-    let trim_label = if is_rtl { "نطاق" } else { "Trim" };
+    let trim_label = strings.playlist_trim_label;
 
     let mut list = div().w_full().flex().flex_col().gap_1p5();
     for (ix, item) in pl.items.iter().enumerate() {
@@ -3114,9 +3154,10 @@ fn render_playlist_items_tab(
                         window,
                         cx,
                     )))
-                    .child(widgets::icon_button(
+                    .child(widgets::icon_button_glyph(
                         ("add-pl-item-revert", ix),
-                        "↺",
+                        widgets::icons::UNDO,
+                        15.0,
                         &palette,
                         true,
                         cx.listener(move |this, _, _, cx| {
@@ -3516,11 +3557,11 @@ fn render_playlist_config_stage(
             this.close_add_download_modal(cx);
         }),
     ))
-    .child(widgets::secondary_button(
+    .child(render_back_button(
         "add-pl-back-btn",
-        back_label(is_rtl),
+        is_rtl,
         &palette,
-        true,
+        strings,
         cx.listener(|this, _, window, cx| {
             this.close_dropdown(cx);
             this.add_download.playlist = None;
@@ -4420,6 +4461,129 @@ mod tests {
                     worst_audio: true,
                 }
             );
+        });
+    }
+
+    #[test]
+    fn sync_auto_credential_selects_clears_and_respects_user_override() {
+        run_with_test_state(|mut state| {
+            let entries = vec![
+                CredentialEntry {
+                    id: "cred-blank".to_string(),
+                    name: "Blank".to_string(),
+                    url: "".to_string(),
+                    username: "blank_u".to_string(),
+                    password: "blank_p".to_string(),
+                },
+                CredentialEntry {
+                    id: "cred-vimeo".to_string(),
+                    name: "Vimeo".to_string(),
+                    url: "https://vimeo.com".to_string(),
+                    username: "vimeo_u".to_string(),
+                    password: "vimeo_p".to_string(),
+                },
+                CredentialEntry {
+                    id: "cred-other".to_string(),
+                    name: "Other".to_string(),
+                    url: "https://other.org".to_string(),
+                    username: "other_u".to_string(),
+                    password: "other_p".to_string(),
+                },
+            ];
+            state.available_credentials = entries;
+
+            // 1. Auto-selects matching credential when auto_use is true
+            state.url_input = "https://www.vimeo.com/12345".to_string();
+            state.sync_auto_credential(true);
+            assert!(state.use_authentication);
+            assert_eq!(state.selected_credential_id.as_deref(), Some("cred-vimeo"));
+
+            // 2. Auto-clears when URL changes to a non-matching site
+            state.url_input = "https://unrelated.net/video".to_string();
+            state.sync_auto_credential(true);
+            assert!(!state.use_authentication);
+            assert_eq!(state.selected_credential_id, None);
+
+            // 3. Respects manual user override (both turning auth OFF and picking another credential)
+            state.url_input = "https://vimeo.com/999".to_string();
+            state.sync_auto_credential(true);
+            assert!(state.use_authentication);
+            assert_eq!(state.selected_credential_id.as_deref(), Some("cred-vimeo"));
+
+            // User manually turns auth OFF
+            state.auth_user_override = true;
+            state.use_authentication = false;
+            state.sync_auto_credential(true);
+            assert!(!state.use_authentication);
+
+            // User manually picks a different credential
+            state.use_authentication = true;
+            state.selected_credential_id = Some("cred-other".to_string());
+            state.url_input = "https://unrelated.net/video".to_string();
+            state.sync_auto_credential(true);
+            assert!(state.use_authentication);
+            assert_eq!(state.selected_credential_id.as_deref(), Some("cred-other"));
+
+            // Disabled setting does not auto-select
+            state.auth_user_override = false;
+            state.use_authentication = false;
+            state.selected_credential_id = None;
+            state.url_input = "https://vimeo.com/123".to_string();
+            state.sync_auto_credential(false);
+            assert!(!state.use_authentication);
+            assert_eq!(state.selected_credential_id, None);
+        });
+    }
+
+    #[test]
+    fn build_submit_requests_resolves_per_entry_credentials_for_mixed_batch() {
+        run_with_test_state(|mut state| {
+            let settings = AppSettings::default();
+            let strings = Strings::for_lang(Language::English);
+            let entries = vec![
+                CredentialEntry {
+                    id: "c1".to_string(),
+                    name: "Site A".to_string(),
+                    url: "https://site-a.com".to_string(),
+                    username: "user_a".to_string(),
+                    password: "pass_a".to_string(),
+                },
+                CredentialEntry {
+                    id: "c2".to_string(),
+                    name: "Site B".to_string(),
+                    url: "https://site-b.org".to_string(),
+                    username: "user_b".to_string(),
+                    password: "pass_b".to_string(),
+                },
+            ];
+            let mut item1 = sample_media_info(vec![], true);
+            item1.url = "https://sub.site-a.com/watch/1".to_string();
+            let mut item2 = sample_media_info(vec![], true);
+            item2.url = "https://www.site-b.org/video/2".to_string();
+            let mut item3 = sample_media_info(vec![], true);
+            item3.url = "https://notsite-a.com/video/3".to_string();
+
+            let pl = PlaylistInfo {
+                title: "Mixed Batch".to_string(),
+                url: "C:/batch.txt".to_string(),
+                thumbnail_url: None,
+                items: vec![item1, item2, item3],
+                subtitles: Vec::new(),
+                failed_urls: Vec::new(),
+            };
+            state.apply_discovery_result(DiscoveryResult::Playlist(pl), &settings, strings);
+
+            let (reqs, _) = state.build_submit_requests(&settings, &entries).unwrap();
+            assert_eq!(reqs.len(), 3);
+            assert_eq!(
+                reqs[0].credential.as_ref().map(|c| c.username.as_str()),
+                Some("user_a")
+            );
+            assert_eq!(
+                reqs[1].credential.as_ref().map(|c| c.username.as_str()),
+                Some("user_b")
+            );
+            assert!(reqs[2].credential.is_none());
         });
     }
 }

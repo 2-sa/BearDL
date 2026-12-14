@@ -8,8 +8,25 @@ pub enum TextKeyAction {
     Submit,
 }
 
-/// Applies a GPUI keystroke (including Ctrl/Cmd+V paste, Backspace, Escape, Enter, and AltGr)
-/// to a single-line text buffer.
+fn delete_last_word(text: &mut String) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    while text.chars().next_back().is_some_and(char::is_whitespace) {
+        text.pop();
+    }
+    while text
+        .chars()
+        .next_back()
+        .is_some_and(|ch| !ch.is_whitespace())
+    {
+        text.pop();
+    }
+    true
+}
+
+/// Applies a GPUI keystroke (including typing, Backspace, Delete, Ctrl+Backspace word delete,
+/// Ctrl/Cmd+V paste, Ctrl/Cmd+A/U clear, Escape, Enter, and AltGr) to a single-line text buffer.
 pub fn apply_text_keystroke(
     text: &mut String,
     keystroke: &Keystroke,
@@ -29,6 +46,19 @@ pub fn apply_text_keystroke(
                 text.push_str(&cleaned);
                 return TextKeyAction::Changed;
             }
+        } else if keystroke.key.eq_ignore_ascii_case("a")
+            || keystroke.key.eq_ignore_ascii_case("u")
+        {
+            if !text.is_empty() {
+                text.clear();
+                return TextKeyAction::Cleared;
+            }
+        } else if keystroke.key.eq_ignore_ascii_case("backspace")
+            || keystroke.key.eq_ignore_ascii_case("delete")
+        {
+            if delete_last_word(text) {
+                return TextKeyAction::Changed;
+            }
         }
         return TextKeyAction::Ignored;
     }
@@ -38,7 +68,7 @@ pub fn apply_text_keystroke(
     }
 
     match keystroke.key.as_str() {
-        "enter" | "return" => {
+        "enter" | "return" | "kp_enter" => {
             if allow_submit {
                 TextKeyAction::Submit
             } else {
@@ -53,7 +83,7 @@ pub fn apply_text_keystroke(
                 TextKeyAction::Cleared
             }
         }
-        "backspace" => {
+        "backspace" | "delete" => {
             if text.pop().is_some() {
                 TextKeyAction::Changed
             } else {
@@ -150,5 +180,123 @@ mod tests {
             TextKeyAction::Cleared
         );
         assert!(text.is_empty());
+        assert_eq!(
+            apply_text_keystroke(
+                &mut text,
+                &ks("escape", None, Modifiers::default()),
+                None,
+                true
+            ),
+            TextKeyAction::Ignored
+        );
+    }
+
+    #[test]
+    fn handles_typing_arabic_backspace_delete_and_word_delete() {
+        let mut text = String::new();
+        let none = Modifiers::default();
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("a", Some("مرحب"), none), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("a", Some("ا"), none), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(text, "مرحبا");
+
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("space", Some(" "), none), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("b", Some("بكم"), none), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(text, "مرحبا بكم");
+
+        // Delete removes last UTF-8 char cleanly.
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("delete", None, none), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(text, "مرحبا بك");
+
+        // Backspace removes previous UTF-8 char.
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("backspace", None, none), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(text, "مرحبا ب");
+
+        // Ctrl+Backspace deletes the last word.
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("backspace", None, ctrl), None, false),
+            TextKeyAction::Changed
+        );
+        assert_eq!(text, "مرحبا ");
+
+        // Ctrl+Backspace with trailing space trims space + previous word.
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("backspace", None, ctrl), None, false),
+            TextKeyAction::Changed
+        );
+        assert!(text.is_empty());
+
+        // Backspace / Delete on empty buffer are ignored.
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("backspace", None, none), None, false),
+            TextKeyAction::Ignored
+        );
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("delete", None, none), None, false),
+            TextKeyAction::Ignored
+        );
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("backspace", None, ctrl), None, false),
+            TextKeyAction::Ignored
+        );
+    }
+
+    #[test]
+    fn handles_ctrl_a_clear_and_enter_submit_flag() {
+        let mut text = String::from("https://example.com");
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        let none = Modifiers::default();
+
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("enter", None, none), None, false),
+            TextKeyAction::Ignored
+        );
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("kp_enter", None, none), None, true),
+            TextKeyAction::Submit
+        );
+
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("a", None, ctrl), None, true),
+            TextKeyAction::Cleared
+        );
+        assert!(text.is_empty());
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("a", None, ctrl), None, true),
+            TextKeyAction::Ignored
+        );
+
+        // Ctrl+C is ignored so the global clipboard handler can process it.
+        text.push_str("abc");
+        assert_eq!(
+            apply_text_keystroke(&mut text, &ks("c", None, ctrl), None, true),
+            TextKeyAction::Ignored
+        );
+        assert_eq!(text, "abc");
     }
 }

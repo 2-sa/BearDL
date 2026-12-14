@@ -16,6 +16,7 @@ pub struct ThemePalette {
     pub accent: Rgba,
     pub accent_hover: Rgba,
     pub accent_pressed: Rgba,
+    pub accent_border: Rgba,
     pub accent_fg: Rgba,
     pub accent_subtle: Rgba,
     pub accent_subtle_border: Rgba,
@@ -39,6 +40,7 @@ pub struct ThemePalette {
     pub popup_border: Rgba,
     pub control_bg: Rgba,
     pub control_hover_bg: Rgba,
+    pub control_pressed_bg: Rgba,
     pub control_border: Rgba,
     pub footer_bg: Rgba,
     pub divider: Rgba,
@@ -48,18 +50,19 @@ impl ThemePalette {
     pub fn dark() -> Self {
         Self {
             is_dark: true,
-            bg: rgb(0x18181b),
-            sidebar_bg: rgb(0x1e1e24),
-            card_bg: rgb(0x242429),
-            elevated_bg: rgb(0x2b2b32),
-            surface_alt: rgb(0x1e1e24),
-            input_bg: rgb(0x141418),
+            bg: rgb(0x202020),
+            sidebar_bg: rgb(0x202020),
+            card_bg: rgba(0x242429b3),
+            elevated_bg: rgba(0x2b2b32d9),
+            surface_alt: rgb(0x1b1b1f),
+            input_bg: rgba(0x141418cc),
             border: rgba(0xffffff1f),
             text: rgb(0xfafafa),
             muted: rgb(0xa1a1aa),
             accent: rgb(0xe04f44),
             accent_hover: rgb(0xeb6358),
             accent_pressed: rgb(0xc93f35),
+            accent_border: rgba(0xff8a8040),
             accent_fg: rgb(0xff8a80),
             accent_subtle: rgba(0xe04f4424),
             accent_subtle_border: rgba(0xe04f4459),
@@ -83,8 +86,9 @@ impl ThemePalette {
             popup_border: rgba(0xffffff26),
             control_bg: rgba(0xffffff0f),
             control_hover_bg: rgba(0xffffff19),
+            control_pressed_bg: rgba(0xffffff0a),
             control_border: rgba(0xffffff1c),
-            footer_bg: rgb(0x1a1a20),
+            footer_bg: rgb(0x1f1f24),
             divider: rgba(0xffffff14),
         }
     }
@@ -92,10 +96,10 @@ impl ThemePalette {
     pub fn light() -> Self {
         Self {
             is_dark: false,
-            bg: rgb(0xf3f4f6),
-            sidebar_bg: rgb(0xeaecef),
-            card_bg: rgb(0xffffff),
-            elevated_bg: rgb(0xffffff),
+            bg: rgb(0xf3f3f3),
+            sidebar_bg: rgb(0xf3f3f3),
+            card_bg: rgba(0xffffffcc),
+            elevated_bg: rgba(0xffffffeb),
             surface_alt: rgb(0xeaecef),
             input_bg: rgb(0xfafafa),
             border: rgba(0x00000017),
@@ -104,6 +108,7 @@ impl ThemePalette {
             accent: rgb(0xc93b31),
             accent_hover: rgb(0xb53228),
             accent_pressed: rgb(0x9e2a21),
+            accent_border: rgba(0x9e2a2133),
             accent_fg: rgb(0xb32d24),
             accent_subtle: rgba(0xc93b3118),
             accent_subtle_border: rgba(0xc93b3145),
@@ -127,6 +132,7 @@ impl ThemePalette {
             popup_border: rgba(0x0000001f),
             control_bg: rgba(0xffffffd9),
             control_hover_bg: rgba(0xf3f4f6ff),
+            control_pressed_bg: rgba(0x00000014),
             control_border: rgba(0x0000001c),
             footer_bg: rgb(0xf3f3f5),
             divider: rgba(0x00000012),
@@ -159,13 +165,14 @@ mod tests {
     fn explicit_light_and_dark_override_system_appearance() {
         let light = ThemePalette::resolve(ThemeMode::Light, WindowAppearance::Dark);
         assert!(!light.is_dark);
-        assert_eq!(light.bg, rgb(0xf3f4f6));
-        assert_eq!(light.sidebar_bg, rgb(0xeaecef));
-        assert_eq!(light.card_bg, rgb(0xffffff));
-        assert_eq!(light.elevated_bg, rgb(0xffffff));
+        assert_eq!(light.bg, rgb(0xf3f3f3));
+        assert_eq!(light.sidebar_bg, rgb(0xf3f3f3));
+        assert_eq!(light.card_bg, rgba(0xffffffcc));
+        assert_eq!(light.elevated_bg, rgba(0xffffffeb));
         assert_eq!(light.accent, rgb(0xc93b31));
         assert_eq!(light.accent_hover, rgb(0xb53228));
         assert_eq!(light.accent_pressed, rgb(0x9e2a21));
+        assert_eq!(light.accent_border, rgba(0x9e2a2133));
         assert_eq!(light.accent_fg, rgb(0xb32d24));
         assert_eq!(light.status_running_fg, rgb(0x1d4ed8));
         assert_eq!(light.status_success_fg, rgb(0x157f3d));
@@ -174,12 +181,13 @@ mod tests {
 
         let dark = ThemePalette::resolve(ThemeMode::Dark, WindowAppearance::Light);
         assert!(dark.is_dark);
-        assert_eq!(dark.bg, rgb(0x18181b));
-        assert_eq!(dark.sidebar_bg, rgb(0x1e1e24));
-        assert_eq!(dark.card_bg, rgb(0x242429));
-        assert_eq!(dark.elevated_bg, rgb(0x2b2b32));
+        assert_eq!(dark.bg, rgb(0x202020));
+        assert_eq!(dark.sidebar_bg, rgb(0x202020));
+        assert_eq!(dark.card_bg, rgba(0x242429b3));
+        assert_eq!(dark.elevated_bg, rgba(0x2b2b32d9));
         assert_eq!(dark.accent, rgb(0xe04f44));
         assert_eq!(dark.accent_pressed, rgb(0xc93f35));
+        assert_eq!(dark.accent_border, rgba(0xff8a8040));
         assert_eq!(dark.accent_fg, rgb(0xff8a80));
         assert_eq!(dark.status_running_fg, rgb(0x60a5fa));
         assert_eq!(dark.status_success_fg, rgb(0x3fb950));

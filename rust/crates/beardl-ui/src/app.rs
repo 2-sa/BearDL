@@ -2,10 +2,11 @@ use crate::i18n::{Strings, localize_core_error};
 use crate::runtime::{CoreBridge, build_fast_download_requests};
 use crate::views::about::AboutViewState;
 use crate::views::add_download::{
-    AddDownloadState, AddStage, build_audio_choices, build_quality_choices, build_video_choices,
+    AddDownloadState, AddInputField, AddStage, build_audio_choices, build_quality_choices,
+    build_video_choices,
 };
 use crate::views::history::HistoryViewState;
-use crate::views::keyring::KeyringViewState;
+use crate::views::keyring::{KeyringField, KeyringViewState};
 use crate::views::queue_list::{
     QueueFilter, UiDownloadItem, apply_download_event, open_item_location,
 };
@@ -17,7 +18,7 @@ use crate::views::shell::{
 use beardl_core::batch::M3uFile;
 use beardl_core::error::CoreError;
 use beardl_core::history::HistorySort;
-use beardl_core::keyring::CredentialEntry;
+use beardl_core::keyring::{CredentialEntry, find_matching_credential};
 use beardl_core::launch_url::LaunchTarget;
 use beardl_core::models::{
     AppSettings, CredentialPair, DiscoveryResult, DownloadEvent, DownloadId, DownloadRequest,
@@ -82,6 +83,14 @@ pub struct BearDlApp {
     pub(crate) settings_exp_metadata: bool,
     pub(crate) settings_exp_thumbnails: bool,
     pub(crate) settings_exp_advanced: bool,
+    pub(crate) history_open: bool,
+    pub(crate) keyring_open: bool,
+    pub(crate) about_open: bool,
+    pub(crate) modern_help_menu_open: bool,
+    pub(crate) caret_visible: bool,
+    caret_blink_active: bool,
+    caret_blink_epoch: u64,
+    caret_focus_fingerprint: Option<u64>,
 }
 
 impl BearDlApp {
@@ -177,6 +186,14 @@ impl BearDlApp {
             settings_exp_metadata: false,
             settings_exp_thumbnails: false,
             settings_exp_advanced: false,
+            history_open: false,
+            keyring_open: false,
+            about_open: false,
+            modern_help_menu_open: false,
+            caret_visible: true,
+            caret_blink_active: false,
+            caret_blink_epoch: 0,
+            caret_focus_fingerprint: None,
         }
     }
 
@@ -209,17 +226,79 @@ impl BearDlApp {
 
     pub(crate) fn set_page(&mut self, page: AppPage, cx: &mut Context<Self>) {
         self.classic_menu = ClassicMenuOpen::None;
+        self.modern_help_menu_open = false;
         self.open_dropdown = None;
         if self.active_page != page {
             self.active_page = page;
         }
-        match page {
-            AppPage::History => self.refresh_history_data(),
-            AppPage::Keyring => self.refresh_keyring_data(),
-            AppPage::Downloads => self.check_clipboard_suggestion_inner(cx),
-            _ => {}
+        if page == AppPage::Downloads {
+            self.check_clipboard_suggestion_inner(cx);
         }
         cx.notify();
+    }
+
+    pub(crate) fn open_history_modal(&mut self, cx: &mut Context<Self>) {
+        self.classic_menu = ClassicMenuOpen::None;
+        self.modern_help_menu_open = false;
+        self.open_dropdown = None;
+        self.keyring_open = false;
+        self.about_open = false;
+        self.refresh_history_data();
+        self.history_open = true;
+        cx.notify();
+    }
+
+    pub(crate) fn open_keyring_modal(&mut self, cx: &mut Context<Self>) {
+        self.classic_menu = ClassicMenuOpen::None;
+        self.modern_help_menu_open = false;
+        self.open_dropdown = None;
+        self.history_open = false;
+        self.about_open = false;
+        self.refresh_keyring_data();
+        self.keyring_open = true;
+        cx.notify();
+    }
+
+    pub(crate) fn open_about_modal(&mut self, cx: &mut Context<Self>) {
+        self.classic_menu = ClassicMenuOpen::None;
+        self.modern_help_menu_open = false;
+        self.open_dropdown = None;
+        self.history_open = false;
+        self.keyring_open = false;
+        self.about_open = true;
+        cx.notify();
+    }
+
+    pub(crate) fn close_info_modals(&mut self, cx: &mut Context<Self>) {
+        if self.history_open || self.keyring_open || self.about_open {
+            self.history_open = false;
+            self.keyring_open = false;
+            self.about_open = false;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn toggle_modern_help_menu(&mut self, cx: &mut Context<Self>) {
+        self.modern_help_menu_open = !self.modern_help_menu_open;
+        cx.notify();
+    }
+
+    pub(crate) fn close_modern_help_menu(&mut self, cx: &mut Context<Self>) {
+        if self.modern_help_menu_open {
+            self.modern_help_menu_open = false;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn copy_debug_info(&mut self, cx: &mut Context<Self>) {
+        let text = crate::views::about::build_debug_info_text(self);
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let msg = if self.settings.language == Language::Arabic {
+            "تم نسخ معلومات التشخيص"
+        } else {
+            "Debug info copied"
+        };
+        self.show_toast(true, msg, cx);
     }
 
     pub(crate) fn set_classic_menu(&mut self, menu: ClassicMenuOpen, cx: &mut Context<Self>) {
@@ -303,23 +382,6 @@ impl BearDlApp {
             }
         }
         cx.notify();
-    }
-
-    pub(crate) fn toggle_language(&mut self, cx: &mut Context<Self>) {
-        let next_lang = match self.settings.language {
-            Language::Arabic => Language::English,
-            Language::English => Language::Arabic,
-        };
-        self.set_language(next_lang, cx);
-    }
-
-    pub(crate) fn cycle_theme(&mut self, cx: &mut Context<Self>) {
-        let next_theme = match self.settings.theme {
-            ThemeMode::System => ThemeMode::Light,
-            ThemeMode::Light => ThemeMode::Dark,
-            ThemeMode::Dark => ThemeMode::System,
-        };
-        self.set_theme(next_theme, cx);
     }
 
     pub(crate) fn update_app_settings(
@@ -570,7 +632,13 @@ impl BearDlApp {
             .save_folder
             .clone()
             .unwrap_or_else(|| self.settings.download_dir.clone());
-        let rx = self.bridge.fast_download(url, None, save_dir, None);
+        let cred = if self.settings.auto_use_keyring_credentials {
+            find_matching_credential(&self.keyring_view.entries, &url)
+                .map(CredentialEntry::to_pair)
+        } else {
+            None
+        };
+        let rx = self.bridge.fast_download(url, None, save_dir, cred);
         self.quick_url.clear();
         cx.notify();
 
@@ -659,6 +727,8 @@ impl BearDlApp {
         self.add_download
             .reset_for_open(&self.settings, trimmed_initial.clone());
         self.add_download.available_credentials = self.keyring_view.entries.clone();
+        self.add_download
+            .sync_auto_credential(self.settings.auto_use_keyring_credentials);
         self.add_download.export_description = false;
         self.add_download.is_open = true;
 
@@ -702,8 +772,20 @@ impl BearDlApp {
                     .filter(|p| !p.as_os_str().is_empty())
                     .unwrap_or_else(|| self.settings.download_dir.clone())
             };
-            match build_fast_download_requests(&result, as_audio, &save_dir, &self.settings, cred) {
-                Ok(requests) => {
+            match build_fast_download_requests(&result, as_audio, &save_dir, &self.settings, cred.clone()) {
+                Ok(mut requests) => {
+                    if cred.is_none()
+                        && self.settings.auto_use_keyring_credentials
+                        && !self.add_download.auth_user_override
+                    {
+                        for req in &mut requests {
+                            if req.credential.is_none() {
+                                req.credential =
+                                    find_matching_credential(&self.keyring_view.entries, &req.url)
+                                        .map(CredentialEntry::to_pair);
+                            }
+                        }
+                    }
                     let m3u_export = match &result {
                         DiscoveryResult::Playlist(pl) if self.add_download.playlist_export_m3u => {
                             Some((save_dir, pl.title.clone(), requests.clone()))
@@ -751,10 +833,12 @@ impl BearDlApp {
         let cred = if self.add_download.use_authentication {
             self.add_download
                 .resolve_credential(&self.keyring_view.entries)
+        } else if self.settings.auto_use_keyring_credentials && !self.add_download.auth_user_override
+        {
+            find_matching_credential(&self.keyring_view.entries, &input)
+                .map(CredentialEntry::to_pair)
         } else {
-            self.bridge
-                .keyring_find_for_url(&input)
-                .map(|entry| entry.to_pair())
+            None
         };
         let rx = self.bridge.discover(input, cred.clone());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -847,7 +931,11 @@ impl BearDlApp {
             None
         };
 
-        let rx = self.bridge.discover_batch(path, cred.clone());
+        let allow_auto_keyring =
+            self.settings.auto_use_keyring_credentials && !self.add_download.auth_user_override;
+        let rx = self
+            .bridge
+            .discover_batch_with_auto_keyring(path, cred.clone(), allow_auto_keyring);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let received = rx.recv().await;
             let _ = this.update(cx, |app, cx| {
@@ -1504,13 +1592,374 @@ impl BearDlApp {
         }
     }
 
+    fn focused_text_input_fingerprint(&self, window: &Window) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+
+        if self.quick_url_focus.is_focused(window) {
+            1u8.hash(&mut h);
+            self.quick_url.hash(&mut h);
+            return Some(h.finish());
+        }
+        if self.add_download.url_focus.is_focused(window) {
+            2u8.hash(&mut h);
+            self.add_download.url_input.hash(&mut h);
+            return Some(h.finish());
+        }
+        if self.add_download.input_focus.is_focused(window) {
+            3u8.hash(&mut h);
+            match self.add_download.active_field {
+                AddInputField::Url => {
+                    0u8.hash(&mut h);
+                    self.add_download.url_input.hash(&mut h);
+                }
+                AddInputField::SaveFilename => {
+                    1u8.hash(&mut h);
+                    self.add_download.custom_filename.hash(&mut h);
+                }
+                AddInputField::SubtitleSearch => {
+                    2u8.hash(&mut h);
+                    self.add_download.subtitle_search.hash(&mut h);
+                }
+                AddInputField::StartTime => {
+                    3u8.hash(&mut h);
+                    self.add_download.start_time.hash(&mut h);
+                }
+                AddInputField::EndTime => {
+                    4u8.hash(&mut h);
+                    self.add_download.end_time.hash(&mut h);
+                }
+                AddInputField::ManualUsername => {
+                    5u8.hash(&mut h);
+                    self.add_download.manual_username.hash(&mut h);
+                }
+                AddInputField::ManualPassword => {
+                    6u8.hash(&mut h);
+                    self.add_download.manual_password.hash(&mut h);
+                }
+                AddInputField::PlaylistItemFilename(idx) => {
+                    7u8.hash(&mut h);
+                    idx.hash(&mut h);
+                    self.add_download
+                        .playlist_filenames
+                        .get(idx)
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .hash(&mut h);
+                }
+                AddInputField::PlaylistItemStart(idx) => {
+                    8u8.hash(&mut h);
+                    idx.hash(&mut h);
+                    self.add_download
+                        .playlist_start_times
+                        .get(idx)
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .hash(&mut h);
+                }
+                AddInputField::PlaylistItemEnd(idx) => {
+                    9u8.hash(&mut h);
+                    idx.hash(&mut h);
+                    self.add_download
+                        .playlist_end_times
+                        .get(idx)
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .hash(&mut h);
+                }
+            }
+            return Some(h.finish());
+        }
+        if self.history_view.focus.is_focused(window) {
+            4u8.hash(&mut h);
+            self.history_view.search.hash(&mut h);
+            return Some(h.finish());
+        }
+        if self.keyring_view.focus.is_focused(window) {
+            5u8.hash(&mut h);
+            match self.keyring_view.active_field {
+                KeyringField::Search => {
+                    0u8.hash(&mut h);
+                    self.keyring_view.search.hash(&mut h);
+                }
+                KeyringField::Name => {
+                    1u8.hash(&mut h);
+                    self.keyring_view.name_input.hash(&mut h);
+                }
+                KeyringField::Url => {
+                    2u8.hash(&mut h);
+                    self.keyring_view.url_input.hash(&mut h);
+                }
+                KeyringField::Username => {
+                    3u8.hash(&mut h);
+                    self.keyring_view.username_input.hash(&mut h);
+                }
+                KeyringField::Password => {
+                    4u8.hash(&mut h);
+                    self.keyring_view.password_input.hash(&mut h);
+                }
+            }
+            return Some(h.finish());
+        }
+        let sv = &self.settings_view;
+        let settings_inputs: [(u8, &FocusHandle, &str); 11] = [
+            (10, &sv.download_dir_focus, &sv.download_dir_input),
+            (11, &sv.ytdlp_focus, &sv.ytdlp_path_input),
+            (12, &sv.ffmpeg_focus, &sv.ffmpeg_path_input),
+            (13, &sv.deno_focus, &sv.deno_path_input),
+            (14, &sv.aria2c_focus, &sv.aria2c_path_input),
+            (15, &sv.proxy_url_focus, &sv.proxy_url_input),
+            (16, &sv.speed_limit_focus, &sv.speed_limit_input),
+            (17, &sv.discovery_args_focus, &sv.ytdlp_discovery_args_input),
+            (18, &sv.download_args_focus, &sv.ytdlp_download_args_input),
+            (19, &sv.pp_name_focus, &sv.pp_name_input),
+            (20, &sv.pp_args_focus, &sv.pp_args_input),
+        ];
+        for (tag, handle, value) in settings_inputs {
+            if handle.is_focused(window) {
+                tag.hash(&mut h);
+                value.hash(&mut h);
+                return Some(h.finish());
+            }
+        }
+        None
+    }
+
+    fn focused_copyable_text(&self, window: &Window) -> Option<String> {
+        if self.quick_url_focus.is_focused(window) {
+            return Some(self.quick_url.clone());
+        }
+        if self.add_download.url_focus.is_focused(window) {
+            return Some(self.add_download.url_input.clone());
+        }
+        if self.add_download.input_focus.is_focused(window) {
+            return match self.add_download.active_field {
+                AddInputField::Url => Some(self.add_download.url_input.clone()),
+                AddInputField::SaveFilename => Some(self.add_download.custom_filename.clone()),
+                AddInputField::SubtitleSearch => Some(self.add_download.subtitle_search.clone()),
+                AddInputField::StartTime => Some(self.add_download.start_time.clone()),
+                AddInputField::EndTime => Some(self.add_download.end_time.clone()),
+                AddInputField::ManualUsername => Some(self.add_download.manual_username.clone()),
+                AddInputField::ManualPassword => None,
+                AddInputField::PlaylistItemFilename(idx) => {
+                    self.add_download.playlist_filenames.get(idx).cloned()
+                }
+                AddInputField::PlaylistItemStart(idx) => {
+                    self.add_download.playlist_start_times.get(idx).cloned()
+                }
+                AddInputField::PlaylistItemEnd(idx) => {
+                    self.add_download.playlist_end_times.get(idx).cloned()
+                }
+            };
+        }
+        if self.history_view.focus.is_focused(window) {
+            return Some(self.history_view.search.clone());
+        }
+        if self.keyring_view.focus.is_focused(window) {
+            return match self.keyring_view.active_field {
+                KeyringField::Search => Some(self.keyring_view.search.clone()),
+                KeyringField::Name => Some(self.keyring_view.name_input.clone()),
+                KeyringField::Url => Some(self.keyring_view.url_input.clone()),
+                KeyringField::Username => Some(self.keyring_view.username_input.clone()),
+                KeyringField::Password => None,
+            };
+        }
+        let sv = &self.settings_view;
+        let settings_inputs: [(&FocusHandle, &str); 11] = [
+            (&sv.download_dir_focus, &sv.download_dir_input),
+            (&sv.ytdlp_focus, &sv.ytdlp_path_input),
+            (&sv.ffmpeg_focus, &sv.ffmpeg_path_input),
+            (&sv.deno_focus, &sv.deno_path_input),
+            (&sv.aria2c_focus, &sv.aria2c_path_input),
+            (&sv.proxy_url_focus, &sv.proxy_url_input),
+            (&sv.speed_limit_focus, &sv.speed_limit_input),
+            (&sv.discovery_args_focus, &sv.ytdlp_discovery_args_input),
+            (&sv.download_args_focus, &sv.ytdlp_download_args_input),
+            (&sv.pp_name_focus, &sv.pp_name_input),
+            (&sv.pp_args_focus, &sv.pp_args_input),
+        ];
+        for (handle, value) in settings_inputs {
+            if handle.is_focused(window) {
+                return Some(value.to_string());
+            }
+        }
+        None
+    }
+
+    fn clear_focused_cuttable_text(&mut self, window: &Window) -> bool {
+        if self.quick_url_focus.is_focused(window) {
+            if !self.quick_url.is_empty() {
+                self.quick_url.clear();
+                return true;
+            }
+            return false;
+        }
+        if self.add_download.url_focus.is_focused(window) {
+            if !self.add_download.url_input.is_empty() {
+                self.add_download.url_input.clear();
+                self.add_download
+                    .sync_auto_credential(self.settings.auto_use_keyring_credentials);
+                return true;
+            }
+            return false;
+        }
+        if self.add_download.input_focus.is_focused(window) {
+            let field = self.add_download.active_field;
+            let buf: Option<&mut String> = match field {
+                AddInputField::Url => Some(&mut self.add_download.url_input),
+                AddInputField::SaveFilename => Some(&mut self.add_download.custom_filename),
+                AddInputField::SubtitleSearch => Some(&mut self.add_download.subtitle_search),
+                AddInputField::StartTime => Some(&mut self.add_download.start_time),
+                AddInputField::EndTime => Some(&mut self.add_download.end_time),
+                AddInputField::ManualUsername => Some(&mut self.add_download.manual_username),
+                AddInputField::ManualPassword => None,
+                AddInputField::PlaylistItemFilename(idx) => {
+                    self.add_download.playlist_filenames.get_mut(idx)
+                }
+                AddInputField::PlaylistItemStart(idx) => {
+                    self.add_download.playlist_start_times.get_mut(idx)
+                }
+                AddInputField::PlaylistItemEnd(idx) => {
+                    self.add_download.playlist_end_times.get_mut(idx)
+                }
+            };
+            if let Some(target) = buf
+                && !target.is_empty()
+            {
+                target.clear();
+                if field == AddInputField::Url {
+                    self.add_download
+                        .sync_auto_credential(self.settings.auto_use_keyring_credentials);
+                } else if field == AddInputField::ManualUsername {
+                    self.add_download.auth_user_override = true;
+                }
+                return true;
+            }
+            return false;
+        }
+        if self.history_view.focus.is_focused(window) {
+            if !self.history_view.search.is_empty() {
+                self.history_view.search.clear();
+                self.refresh_history_data();
+                return true;
+            }
+            return false;
+        }
+        if self.keyring_view.focus.is_focused(window) {
+            let buf: Option<&mut String> = match self.keyring_view.active_field {
+                KeyringField::Search => Some(&mut self.keyring_view.search),
+                KeyringField::Name => Some(&mut self.keyring_view.name_input),
+                KeyringField::Url => Some(&mut self.keyring_view.url_input),
+                KeyringField::Username => Some(&mut self.keyring_view.username_input),
+                KeyringField::Password => None,
+            };
+            if let Some(target) = buf
+                && !target.is_empty()
+            {
+                target.clear();
+                return true;
+            }
+            return false;
+        }
+        let sv = &mut self.settings_view;
+        let target: Option<&mut String> = if sv.download_dir_focus.is_focused(window) {
+            Some(&mut sv.download_dir_input)
+        } else if sv.ytdlp_focus.is_focused(window) {
+            Some(&mut sv.ytdlp_path_input)
+        } else if sv.ffmpeg_focus.is_focused(window) {
+            Some(&mut sv.ffmpeg_path_input)
+        } else if sv.deno_focus.is_focused(window) {
+            Some(&mut sv.deno_path_input)
+        } else if sv.aria2c_focus.is_focused(window) {
+            Some(&mut sv.aria2c_path_input)
+        } else if sv.proxy_url_focus.is_focused(window) {
+            Some(&mut sv.proxy_url_input)
+        } else if sv.speed_limit_focus.is_focused(window) {
+            Some(&mut sv.speed_limit_input)
+        } else if sv.discovery_args_focus.is_focused(window) {
+            Some(&mut sv.ytdlp_discovery_args_input)
+        } else if sv.download_args_focus.is_focused(window) {
+            Some(&mut sv.ytdlp_download_args_input)
+        } else if sv.pp_name_focus.is_focused(window) {
+            Some(&mut sv.pp_name_input)
+        } else if sv.pp_args_focus.is_focused(window) {
+            Some(&mut sv.pp_args_input)
+        } else {
+            None
+        };
+        if let Some(buf) = target
+            && !buf.is_empty()
+        {
+            buf.clear();
+            return true;
+        }
+        false
+    }
+
     fn is_text_input_focused(&self, window: &Window) -> bool {
-        self.quick_url_focus.is_focused(window)
-            || self.add_download.url_focus.is_focused(window)
-            || self.add_download.input_focus.is_focused(window)
-            || self.settings_view.is_any_input_focused(window)
-            || self.history_view.focus.is_focused(window)
-            || self.keyring_view.focus.is_focused(window)
+        self.settings_view.is_any_input_focused(window)
+            || self.focused_text_input_fingerprint(window).is_some()
+    }
+
+    fn propagate_caret_visible(&mut self) {
+        let v = self.caret_visible;
+        self.add_download.caret_visible = v;
+        self.settings_view.caret_visible = v;
+        self.history_view.caret_visible = v;
+        self.keyring_view.caret_visible = v;
+    }
+
+    pub(crate) fn reset_caret_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_blink_active = true;
+        self.caret_visible = true;
+        self.propagate_caret_visible();
+        self.caret_blink_epoch = self.caret_blink_epoch.wrapping_add(1);
+        let epoch = self.caret_blink_epoch;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(530))
+                    .await;
+                let keep_going = this
+                    .update(cx, |app, cx| {
+                        if !app.caret_blink_active || app.caret_blink_epoch != epoch {
+                            return false;
+                        }
+                        app.caret_visible = !app.caret_visible;
+                        app.propagate_caret_visible();
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn stop_caret_blink(&mut self) {
+        self.caret_blink_active = false;
+        self.caret_visible = true;
+        self.propagate_caret_visible();
+        self.caret_blink_epoch = self.caret_blink_epoch.wrapping_add(1);
+    }
+
+    fn sync_caret_blink(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let next_fp = self.focused_text_input_fingerprint(window);
+        match next_caret_blink_action(self.caret_blink_active, self.caret_focus_fingerprint, next_fp)
+        {
+            CaretBlinkAction::Reset => {
+                self.caret_focus_fingerprint = next_fp;
+                self.reset_caret_blink(cx);
+            }
+            CaretBlinkAction::Stop => {
+                self.caret_focus_fingerprint = None;
+                self.stop_caret_blink();
+            }
+            CaretBlinkAction::Keep => {}
+        }
     }
 
     pub(crate) fn handle_global_key_down(
@@ -1528,12 +1977,20 @@ impl BearDlApp {
                 self.close_dropdown(cx);
                 return;
             }
+            if self.modern_help_menu_open {
+                self.close_modern_help_menu(cx);
+                return;
+            }
             if self.duplicate_prompt.is_some() {
                 self.cancel_duplicate_downloads(cx);
                 return;
             }
             if self.add_download.is_open {
                 self.close_add_download_modal(cx);
+                return;
+            }
+            if self.history_open || self.keyring_open || self.about_open {
+                self.close_info_modals(cx);
                 return;
             }
             if self.classic_menu != ClassicMenuOpen::None {
@@ -1548,7 +2005,7 @@ impl BearDlApp {
         }
 
         if ks.key.eq_ignore_ascii_case("f1") && !cmd && !shift && !ks.modifiers.alt {
-            self.set_page(AppPage::About, cx);
+            self.open_about_modal(cx);
             return;
         }
 
@@ -1567,16 +2024,36 @@ impl BearDlApp {
 
         match ks.key.to_ascii_lowercase().as_str() {
             "n" => self.open_add_download_modal(None, window, cx),
-            "h" => self.set_page(AppPage::History, cx),
-            "k" => self.set_page(AppPage::Keyring, cx),
+            "h" => self.open_history_modal(cx),
+            "k" => self.open_keyring_modal(cx),
             "i" => self.set_page(AppPage::Settings, cx),
             "q" => {
                 self.bridge.shutdown();
                 cx.quit();
             }
+            "c" => {
+                if let Some(text) = self.focused_copyable_text(window)
+                    && !text.is_empty()
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            }
+            "x" => {
+                if let Some(text) = self.focused_copyable_text(window)
+                    && !text.is_empty()
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    if self.clear_focused_cuttable_text(window) {
+                        cx.notify();
+                    }
+                }
+            }
             "v" => {
                 if self.active_page == AppPage::Downloads
                     && !self.add_download.is_open
+                    && !self.history_open
+                    && !self.keyring_open
+                    && !self.about_open
                     && self.duplicate_prompt.is_none()
                     && !self.is_text_input_focused(window)
                 {
@@ -1735,8 +2212,39 @@ fn open_url_with_system(url: &str) {
     let _ = cmd.spawn();
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaretBlinkAction {
+    Reset,
+    Stop,
+    Keep,
+}
+
+pub fn next_caret_blink_action(
+    blink_active: bool,
+    prev_fingerprint: Option<u64>,
+    next_fingerprint: Option<u64>,
+) -> CaretBlinkAction {
+    match next_fingerprint {
+        Some(fp) => {
+            if !blink_active || prev_fingerprint != Some(fp) {
+                CaretBlinkAction::Reset
+            } else {
+                CaretBlinkAction::Keep
+            }
+        }
+        None => {
+            if blink_active || prev_fingerprint.is_some() {
+                CaretBlinkAction::Stop
+            } else {
+                CaretBlinkAction::Keep
+            }
+        }
+    }
+}
+
 impl Render for BearDlApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_caret_blink(window, cx);
         render_shell(self, window, cx)
     }
 }
@@ -1906,5 +2414,35 @@ mod tests {
         assert!(!cache.contains_key("not-a-valid-url"));
         bridge.shutdown();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn caret_blink_state_machine_resets_on_focus_and_typing_and_stops_when_unfocused() {
+        // Idle unfocused -> Keep (zero background work)
+        assert_eq!(next_caret_blink_action(false, None, None), CaretBlinkAction::Keep);
+
+        // Unfocused -> focused: Reset immediately so caret is visible on first frame
+        assert_eq!(
+            next_caret_blink_action(false, None, Some(101)),
+            CaretBlinkAction::Reset
+        );
+
+        // Focused, same fingerprint (e.g. 530ms blink tick or download progress): Keep
+        assert_eq!(
+            next_caret_blink_action(true, Some(101), Some(101)),
+            CaretBlinkAction::Keep
+        );
+
+        // Focused, text changed or focus switched to another input: Reset (solid while typing)
+        assert_eq!(
+            next_caret_blink_action(true, Some(101), Some(202)),
+            CaretBlinkAction::Reset
+        );
+
+        // Focused -> unfocused: Stop timer (zero idle CPU)
+        assert_eq!(
+            next_caret_blink_action(true, Some(202), None),
+            CaretBlinkAction::Stop
+        );
     }
 }

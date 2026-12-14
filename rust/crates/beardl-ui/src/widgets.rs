@@ -7,46 +7,214 @@ use gpui::{
     prelude::FluentBuilder, px, rgb, rgba,
 };
 
+#[allow(dead_code)]
 pub mod icons {
     pub const FONT_FAMILY: &str = "Segoe Fluent Icons";
 
+    pub const CHEVRON_DOWN: &str = "\u{E70D}";
+    pub const CHEVRON_UP: &str = "\u{E70E}";
+    pub const EDIT: &str = "\u{E70F}";
     pub const ADD: &str = "\u{E710}";
     pub const DISMISS: &str = "\u{E711}";
     pub const MORE: &str = "\u{E712}";
     pub const SETTINGS: &str = "\u{E713}";
     pub const VIDEO: &str = "\u{E714}";
+    pub const PEOPLE: &str = "\u{E716}";
     pub const STOP: &str = "\u{E71A}";
     pub const LINK: &str = "\u{E71B}";
+    pub const ALL_APPS: &str = "\u{E71D}";
     pub const SEARCH: &str = "\u{E721}";
+    pub const FORWARD: &str = "\u{E72A}";
+    pub const BACK: &str = "\u{E72B}";
     pub const REFRESH: &str = "\u{E72C}";
+    pub const LOCK: &str = "\u{E72E}";
     pub const CHECKMARK: &str = "\u{E73E}";
     pub const DELETE: &str = "\u{E74D}";
-    pub const LOG: &str = "\u{E756}";
+    pub const TERMINAL: &str = "\u{E756}";
     pub const PLAY: &str = "\u{E768}";
     pub const PAUSE: &str = "\u{E769}";
     pub const GLOBE: &str = "\u{E774}";
     pub const USER: &str = "\u{E77B}";
     pub const PASTE: &str = "\u{E77F}";
+    pub const ERROR_BADGE: &str = "\u{E783}";
     pub const COLOR_PALETTE: &str = "\u{E790}";
+    pub const UNDO: &str = "\u{E7A7}";
     pub const WARNING: &str = "\u{E7BA}";
-    pub const CHEVRON_DOWN: &str = "\u{E70D}";
-    pub const CHEVRON_UP: &str = "\u{E70E}";
+    pub const DRAG: &str = "\u{E7C9}";
     pub const HISTORY: &str = "\u{E81C}";
+    pub const FOLDER_OPEN: &str = "\u{E838}";
+    pub const CLEAR_EXIT: &str = "\u{E894}";
     pub const DOWNLOAD: &str = "\u{E896}";
+    pub const HELP: &str = "\u{E897}";
     pub const DOCUMENT: &str = "\u{E8A5}";
     pub const OPEN_EXTERNAL: &str = "\u{E8A7}";
+    pub const SELECT_ALL: &str = "\u{E8B3}";
     pub const FOLDER: &str = "\u{E8B7}";
+    pub const CHROME_CLOSE: &str = "\u{E8BB}";
     pub const CAPTION: &str = "\u{E8C1}";
+    pub const COPY: &str = "\u{E8C8}";
+    pub const SORT: &str = "\u{E8CB}";
     pub const AUDIO: &str = "\u{E8D6}";
     pub const KEY: &str = "\u{E8D7}";
+    pub const DESELECT_ALL: &str = "\u{E8E6}";
     pub const TAG: &str = "\u{E8EC}";
+    pub const CHAT: &str = "\u{E8F2}";
+    pub const LIST: &str = "\u{E8FD}";
     pub const CLOCK: &str = "\u{E917}";
     pub const IMAGE: &str = "\u{E91B}";
+    pub const CHROME_MINIMIZE: &str = "\u{E921}";
+    pub const CHROME_MAXIMIZE: &str = "\u{E922}";
+    pub const CHROME_RESTORE: &str = "\u{E923}";
     pub const CODE: &str = "\u{E943}";
     pub const SPEED: &str = "\u{E945}";
     pub const INFO: &str = "\u{E946}";
+    pub const CUSTOMIZE: &str = "\u{E9E9}";
     pub const SHIELD: &str = "\u{EA18}";
     pub const CLOUD_DOWNLOAD: &str = "\u{EBD3}";
+    pub const BUG: &str = "\u{EBE8}";
+}
+
+pub fn text_caret(theme: &ThemePalette) -> Div {
+    div()
+        .w(px(2.))
+        .h(px(16.))
+        .rounded(px(1.))
+        .bg(theme.text)
+        .flex_shrink_0()
+}
+
+fn text_caret_spacer() -> Div {
+    div().w(px(2.)).h(px(16.)).flex_shrink_0()
+}
+
+pub fn should_show_caret(is_focused: bool, caret_visible: bool) -> bool {
+    is_focused && caret_visible
+}
+
+pub fn caret_on_right_for_empty(is_ltr_content: bool, placeholder: &str, is_rtl_ui: bool) -> bool {
+    let ltr_placeholder = is_ltr_content && !placeholder.is_empty() && placeholder.is_ascii();
+    !ltr_placeholder && is_rtl_ui
+}
+
+#[allow(dead_code)]
+pub fn text_input_box_style(el: Div, is_focused: bool, theme: &ThemePalette) -> Div {
+    el.border_1()
+        .border_color(if is_focused {
+            theme.accent
+        } else {
+            theme.control_border
+        })
+        .when(is_focused, |d| d.border_b_2().border_color(theme.accent))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn text_input_content(
+    value: &str,
+    placeholder: &str,
+    is_focused: bool,
+    caret_visible: bool,
+    is_ltr_content: bool,
+    is_rtl_ui: bool,
+    theme: &ThemePalette,
+) -> Div {
+    let show_caret = should_show_caret(is_focused, caret_visible);
+
+    if value.is_empty() {
+        let ltr_placeholder = is_ltr_content && !placeholder.is_empty() && placeholder.is_ascii();
+        let caret_right = caret_on_right_for_empty(is_ltr_content, placeholder, is_rtl_ui);
+
+        let placeholder_el = if ltr_placeholder {
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .overflow_hidden()
+                .child(rtl::ltr_chip(placeholder.to_string(), theme.muted))
+        } else {
+            rtl::text_dir(
+                is_rtl_ui,
+                div()
+                    .w_full()
+                    .overflow_hidden()
+                    .text_color(theme.muted),
+            )
+            .child(placeholder.to_string())
+        };
+
+        div()
+            .w_full()
+            .min_h(px(20.))
+            .relative()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_sm()
+            .child(placeholder_el)
+            .when(show_caret, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset_y_0()
+                        .when(caret_right, |c| c.right_0())
+                        .when(!caret_right, |c| c.left_0())
+                        .flex()
+                        .items_center()
+                        .child(text_caret(theme)),
+                )
+            })
+    } else if is_ltr_content {
+        div()
+            .w_full()
+            .min_h(px(20.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(1.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_sm()
+            .child(
+                rtl::ltr_chip(value.to_string(), theme.text)
+                    .min_w(px(0.))
+                    .overflow_hidden(),
+            )
+            .when(is_focused, |row| {
+                row.child(if show_caret {
+                    text_caret(theme)
+                } else {
+                    text_caret_spacer()
+                })
+            })
+    } else {
+        rtl::row_dir(
+            is_rtl_ui,
+            div()
+                .w_full()
+                .min_h(px(20.))
+                .flex()
+                .items_center()
+                .gap(px(1.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_sm()
+                .text_color(theme.text),
+        )
+        .child(
+            div()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .child(value.to_string()),
+        )
+        .when(is_focused, |row| {
+            row.child(if show_caret {
+                text_caret(theme)
+            } else {
+                text_caret_spacer()
+            })
+        })
+    }
 }
 
 pub fn fluent_icon(glyph: &'static str, size_px: f32, color: Rgba) -> Div {
@@ -128,7 +296,7 @@ pub fn settings_card_with_icon(
             .items_center()
             .justify_between()
             .gap_3()
-            .rounded(px(8.))
+            .rounded(px(12.))
             .px(px(16.))
             .py(px(12.))
             .bg(theme.card_bg)
@@ -220,6 +388,7 @@ pub fn settings_expander_card(
     left_group = left_group.child(text_col);
 
     let hover_bg = theme.subtle_hover;
+    let pressed_bg = theme.control_pressed_bg;
     let chevron = fluent_icon(
         if is_expanded {
             icons::CHEVRON_UP
@@ -229,45 +398,54 @@ pub fn settings_expander_card(
         11.0,
         theme.muted,
     );
-    let chevron_btn = div()
-        .id(ElementId::Name(format!("expander-toggle-{id}").into()))
+    let chevron_indicator = div()
         .w(px(28.))
         .h(px(28.))
         .rounded(px(6.))
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .on_click(on_toggle_expand)
         .child(chevron);
 
-    let mut right_group = rtl::row_dir(is_rtl, div().flex().items_center().gap_2().flex_shrink_0());
+    // Keep flex_row() for both LTR and RTL:
+    // - LTR header (flex_row): [left_group] ... [header_control] [chevron] (chevron at far right)
+    // - RTL header (flex_row_reverse): [header_control] [chevron] ... [left_group]
+    //   (header_control at far left aligned with SettingsCard toggles, chevron immediately to its right)
+    let mut right_group = div().flex().flex_row().items_center().gap_2().flex_shrink_0();
     if let Some(ctrl) = header_control {
-        right_group = right_group.child(ctrl);
+        let ctrl_wrap = div()
+            .id(ElementId::Name(format!("expander-ctrl-{id}").into()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(ctrl);
+        right_group = right_group.child(ctrl_wrap);
     }
-    right_group = right_group.child(chevron_btn);
+    right_group = right_group.child(chevron_indicator);
 
-    let header = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .min_h(px(54.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px(px(16.))
-            .py(px(12.)),
-    )
-    .child(left_group)
-    .child(right_group);
+    let header = div()
+        .id(ElementId::Name(format!("expander-toggle-{id}").into()))
+        .w_full()
+        .min_h(px(54.))
+        .flex()
+        .when(is_rtl, |el| el.flex_row_reverse())
+        .when(!is_rtl, |el| el.flex_row())
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px(px(16.))
+        .py(px(12.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .active(move |s| s.bg(pressed_bg))
+        .on_click(on_toggle_expand)
+        .child(left_group)
+        .child(right_group);
 
     let mut container = div()
         .w_full()
         .flex()
         .flex_col()
-        .rounded(px(8.))
+        .rounded(px(12.))
         .bg(theme.card_bg)
         .border_1()
         .border_color(theme.border)
@@ -377,6 +555,8 @@ pub fn primary_button(
         .py(px(6.))
         .rounded(px(8.))
         .bg(theme.accent)
+        .border_1()
+        .border_color(theme.accent_border)
         .text_color(rgb(0xffffff))
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
@@ -403,6 +583,7 @@ pub fn secondary_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let hover_bg = theme.subtle_hover;
+    let pressed_bg = theme.control_pressed_bg;
 
     div()
         .id(id)
@@ -424,6 +605,7 @@ pub fn secondary_button(
         .when(enabled, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
+                .active(move |s| s.bg(pressed_bg))
                 .on_click(on_click)
         })
         .when(!enabled, |el| el.opacity(0.45))
@@ -438,6 +620,7 @@ pub fn icon_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let hover_bg = theme.subtle_hover;
+    let pressed_bg = theme.control_pressed_bg;
 
     div()
         .id(id)
@@ -452,6 +635,7 @@ pub fn icon_button(
         .when(enabled, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
+                .active(move |s| s.bg(pressed_bg))
                 .on_click(on_click)
         })
         .when(!enabled, |el| el.opacity(0.45))
@@ -526,7 +710,8 @@ pub fn toast_bar(
             .rounded(px(10.))
             .bg(theme.elevated_bg)
             .border_1()
-            .border_color(accent_color),
+            .border_color(accent_color)
+            .shadow_md(),
     )
     .child(
         rtl::row_dir(is_rtl, div().flex_1().min_w(px(0.)).flex().items_center().gap_2())
@@ -595,18 +780,20 @@ pub fn icon_button_glyph(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let hover_bg = theme.subtle_hover;
+    let pressed_bg = theme.control_pressed_bg;
 
     div()
         .id(id)
         .w(px(32.))
         .h(px(32.))
-        .rounded(px(6.))
+        .rounded(px(8.))
         .flex()
         .items_center()
         .justify_center()
         .when(enabled, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
+                .active(move |s| s.bg(pressed_bg))
                 .on_click(on_click)
         })
         .when(!enabled, |el| el.opacity(0.45))
@@ -647,6 +834,7 @@ pub fn combo_box(
 ) -> Div {
     let trigger_bg = theme.control_bg;
     let trigger_hover = theme.control_hover_bg;
+    let trigger_pressed = theme.control_pressed_bg;
     let border_col = if is_open {
         theme.accent
     } else {
@@ -658,9 +846,9 @@ pub fn combo_box(
         .id(ElementId::Name(format!("combo-trigger-{id}").into()))
         .min_w(px(min_width))
         .max_w(px(300.))
-        .h(px(32.))
+        .h(px(36.))
         .px(px(12.))
-        .rounded(px(6.))
+        .rounded(px(8.))
         .bg(trigger_bg)
         .border_1()
         .border_color(border_col)
@@ -669,6 +857,7 @@ pub fn combo_box(
         .when(enabled, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(trigger_hover))
+                .active(move |s| s.bg(trigger_pressed))
                 .on_click(on_toggle)
         })
         .when(!enabled, |el| el.opacity(0.45))
@@ -736,6 +925,7 @@ pub fn combo_box(
             .bg(theme.popup_bg)
             .border_1()
             .border_color(theme.popup_border)
+            .shadow_lg()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(items.into_iter().enumerate().map(|(idx, item)| {
@@ -744,7 +934,7 @@ pub fn combo_box(
                 div()
                     .id(ElementId::Name(format!("combo-opt-{id}-{idx}").into()))
                     .w_full()
-                    .px(px(10.))
+                    .px(px(8.))
                     .py(px(7.))
                     .rounded(px(5.))
                     .flex()
@@ -761,6 +951,18 @@ pub fn combo_box(
                     })
                     .hover(move |s| s.bg(item_hover))
                     .on_click(move |ev, window, cx| select_cb(ev, window, cx))
+                    .child(
+                        div()
+                            .w(px(3.))
+                            .h(px(14.))
+                            .rounded_full()
+                            .flex_shrink_0()
+                            .bg(if is_selected {
+                                accent
+                            } else {
+                                rgba(0x00000000)
+                            }),
+                    )
                     .child(
                         rtl::text_dir(
                             is_rtl,
@@ -874,10 +1076,11 @@ pub fn winui_dialog_shell(
         .w(px(width_px))
         .max_w_full()
         .max_h(px(max_height_px))
-        .rounded(px(10.))
-        .bg(theme.elevated_bg)
+        .rounded(px(12.))
+        .bg(theme.popup_bg)
         .border_1()
         .border_color(theme.popup_border)
+        .shadow_lg()
         .overflow_hidden()
         .flex()
         .flex_col()
@@ -898,4 +1101,33 @@ pub fn winui_dialog_shell(
     }
 
     card
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_caret_visibility_requires_both_focus_and_blink_on() {
+        assert!(should_show_caret(true, true));
+        assert!(!should_show_caret(true, false));
+        assert!(!should_show_caret(false, true));
+        assert!(!should_show_caret(false, false));
+    }
+
+    #[test]
+    fn empty_input_caret_placement_respects_rtl_and_ltr_placeholders() {
+        // Arabic UI + Arabic placeholder -> caret on right
+        assert!(caret_on_right_for_empty(true, "الصق رابطاً هنا...", true));
+        assert!(caret_on_right_for_empty(false, "ابحث في السجل...", true));
+        // Arabic UI + empty placeholder -> caret on right
+        assert!(caret_on_right_for_empty(true, "", true));
+        // Arabic UI + ASCII LTR URL/path placeholder -> caret on left
+        assert!(!caret_on_right_for_empty(true, "https://example.com", true));
+        assert!(!caret_on_right_for_empty(true, "C:\\Downloads", true));
+        // English LTR UI -> caret always on left
+        assert!(!caret_on_right_for_empty(true, "Paste a URL...", false));
+        assert!(!caret_on_right_for_empty(false, "Search history...", false));
+        assert!(!caret_on_right_for_empty(true, "", false));
+    }
 }

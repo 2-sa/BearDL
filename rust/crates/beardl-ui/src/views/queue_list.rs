@@ -1,17 +1,15 @@
 use crate::app::BearDlApp;
-use crate::assets::bear_logo_image;
-use crate::i18n::{Strings, downloads_count_label, localize_download_failure};
+use crate::i18n::{Strings, localize_download_failure};
 use crate::rtl;
 use crate::theme::ThemePalette;
 use crate::widgets;
 use beardl_core::models::{
     DownloadEvent, DownloadId, DownloadProgress, DownloadRequest, DownloadStatus, Language,
-    MediaFileType,
 };
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
-    SharedString, StatefulInteractiveElement, Styled, StyledImage, div, img,
-    prelude::FluentBuilder, px, relative, rgb,
+    StatefulInteractiveElement, Styled, StyledImage, div, img, prelude::FluentBuilder, px,
+    relative, rgb,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -20,6 +18,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueFilter {
     All,
+    #[cfg_attr(not(test), allow(dead_code))]
     Active,
     Running,
     Queued,
@@ -36,6 +35,7 @@ pub struct UiDownloadItem {
 }
 
 impl UiDownloadItem {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn display_path(&self) -> Option<&Path> {
         match &self.status {
             DownloadStatus::Completed {
@@ -122,6 +122,7 @@ pub fn filter_matches(item: &UiDownloadItem, filter: QueueFilter) -> bool {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn count_for_filter(items: &[UiDownloadItem], filter: QueueFilter) -> usize {
     items
         .iter()
@@ -321,22 +322,48 @@ pub fn format_telemetry_chips(item: &UiDownloadItem) -> Vec<String> {
     chips
 }
 
-fn file_type_chip_label(ft: MediaFileType) -> &'static str {
-    match ft {
-        MediaFileType::Video => "VIDEO",
-        MediaFileType::Mp4 => "MP4",
-        MediaFileType::Webm => "WEBM",
-        MediaFileType::Mkv => "MKV",
-        MediaFileType::Mov => "MOV",
-        MediaFileType::Avi => "AVI",
-        MediaFileType::Audio => "AUDIO",
-        MediaFileType::Mp3 => "MP3",
-        MediaFileType::M4a => "M4A",
-        MediaFileType::Opus => "OPUS",
-        MediaFileType::Flac => "FLAC",
-        MediaFileType::Wav => "WAV",
-        MediaFileType::Ogg => "OGG",
-    }
+fn download_icon_button(
+    id: (&'static str, u64),
+    glyph: &'static str,
+    active_accent: bool,
+    palette: &ThemePalette,
+) -> gpui::Stateful<gpui::Div> {
+    let hover_bg = if active_accent {
+        palette.accent_hover
+    } else {
+        palette.control_hover_bg
+    };
+    let bg = if active_accent {
+        palette.accent
+    } else {
+        palette.control_bg
+    };
+    let border = if active_accent {
+        palette.accent
+    } else {
+        palette.control_border
+    };
+    let fg = if active_accent {
+        rgb(0xffffff)
+    } else {
+        palette.text
+    };
+
+    div()
+        .id(id)
+        .w(px(32.))
+        .h(px(32.))
+        .rounded(px(8.))
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_bg))
+        .child(widgets::fluent_icon(glyph, 15.0, fg))
 }
 
 fn action_button(
@@ -411,13 +438,11 @@ fn render_thumbnail(
                 .object_fit(ObjectFit::Cover),
         )
     } else {
-        base.child(
-            img(bear_logo_image())
-                .w(px(28.))
-                .h(px(28.))
-                .rounded(px(6.))
-                .opacity(0.65),
-        )
+        base.child(widgets::fluent_icon(
+            widgets::icons::VIDEO,
+            20.0,
+            palette.muted,
+        ))
     }
 }
 
@@ -432,7 +457,7 @@ fn render_progress_bar(
 
     div()
         .w_full()
-        .h(px(6.))
+        .h(px(3.))
         .rounded_full()
         .bg(palette.track_bg)
         .overflow_hidden()
@@ -473,26 +498,28 @@ fn render_download_card(
     };
 
     let (status_label, status_fg, status_bg) = status_pill_colors(&item.status, &palette, strings);
-    let show_progress_bar = !matches!(item.status, DownloadStatus::Cancelled);
+    let status_icon = match item.status {
+        DownloadStatus::Queued => widgets::icons::CLOCK,
+        DownloadStatus::Paused => widgets::icons::PAUSE,
+        DownloadStatus::Completed { .. } => widgets::icons::CHECKMARK,
+        DownloadStatus::Failed { .. } | DownloadStatus::Cancelled => widgets::icons::ERROR_BADGE,
+        _ => widgets::icons::DOWNLOAD,
+    };
+    let show_progress_bar = matches!(
+        item.status,
+        DownloadStatus::Queued
+            | DownloadStatus::Running
+            | DownloadStatus::PostProcessing
+            | DownloadStatus::Paused
+    );
     let bar_color = match item.status {
-        DownloadStatus::Completed { .. } => palette.status_success_fg,
         DownloadStatus::Paused | DownloadStatus::PostProcessing => palette.status_warning_fg,
-        DownloadStatus::Failed { .. } => palette.status_error_fg,
         _ => palette.accent,
     };
 
-    let title_row = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap_2(),
-    )
-    .child(if title_is_fallback_url {
+    let title_el = if title_is_fallback_url {
         rtl::ltr_chip(title, palette.text)
-            .flex_1()
+            .w_full()
             .min_w(px(0.))
             .overflow_hidden()
             .text_ellipsis()
@@ -504,7 +531,7 @@ fn render_download_card(
         rtl::text_dir(
             is_rtl,
             div()
-                .flex_1()
+                .w_full()
                 .min_w(px(0.))
                 .overflow_hidden()
                 .line_clamp(2)
@@ -514,29 +541,35 @@ fn render_download_card(
         )
         .child(title)
         .into_any_element()
-    })
+    };
+
+    let status_pill_el = rtl::row_dir(
+        is_rtl,
+        div()
+            .px(px(8.))
+            .py(px(2.))
+            .rounded(px(10.))
+            .bg(status_bg)
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .flex_shrink_0(),
+    )
+    .child(widgets::fluent_icon(status_icon, 11.0, status_fg))
     .child(
         div()
-            .flex_shrink_0()
-            .px(px(6.))
-            .py(px(2.))
-            .rounded(px(6.))
-            .bg(palette.pill_neutral_bg)
-            .border_1()
-            .border_color(palette.border)
-            .text_xs()
+            .text_size(px(11.))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(rtl::ltr_chip(
-                file_type_chip_label(item.request.file_type),
-                palette.pill_neutral_fg,
-            )),
+            .text_color(status_fg)
+            .whitespace_nowrap()
+            .child(status_label),
     );
 
     let mut status_row = rtl::row_dir(
         is_rtl,
         div().w_full().flex().flex_wrap().items_center().gap_2(),
     )
-    .child(widgets::status_pill(status_label, status_fg, status_bg));
+    .child(status_pill_el);
 
     if let DownloadStatus::Failed { reason, .. } = &item.status {
         let localized = localize_download_failure(reason, lang);
@@ -555,19 +588,15 @@ fn render_download_card(
         );
     } else {
         let telemetry_chips = format_telemetry_chips(item);
-        for (idx, chip) in telemetry_chips.into_iter().enumerate() {
-            let color = if idx == 0 {
-                palette.text
-            } else {
-                palette.muted
-            };
-            let el = rtl::ltr_chip(chip, color).text_xs();
-            let el = if idx == 0 {
-                el.font_weight(FontWeight::MEDIUM)
-            } else {
-                el
-            };
-            status_row = status_row.child(el);
+        let summary: Vec<String> = if matches!(item.status, DownloadStatus::Completed { .. }) {
+            telemetry_chips.into_iter().skip(1).collect()
+        } else {
+            telemetry_chips
+        };
+        if !summary.is_empty() {
+            status_row = status_row.child(
+                rtl::ltr_chip(summary.join(" • "), palette.muted).text_xs(),
+            );
         }
     }
 
@@ -575,7 +604,7 @@ fn render_download_card(
         is_rtl,
         div().flex_1().min_w(px(0.)).flex().flex_col().gap(px(6.)),
     )
-    .child(title_row)
+    .child(title_el)
     .child(status_row);
 
     if show_progress_bar {
@@ -587,30 +616,14 @@ fn render_download_card(
         ));
     }
 
-    if let Some(path) = item.display_path() {
-        let path_str = path.to_string_lossy().into_owned();
-        info_col = info_col.child(
-            div().w_full().min_w(px(0.)).overflow_hidden().child(
-                rtl::ltr_chip(path_str, palette.muted)
-                    .w_full()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .text_xs(),
-            ),
-        );
-    }
-
     let item_id = item.id;
     let is_log_open = expanded_log.is_some();
     let mut actions = rtl::row_dir(
         is_rtl,
         div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .gap_1p5()
+            .gap(px(6.))
             .flex_shrink_0(),
     );
 
@@ -618,30 +631,22 @@ fn render_download_card(
         DownloadStatus::Running | DownloadStatus::PostProcessing => {
             actions = actions
                 .child(
-                    action_button(
+                    download_icon_button(
                         ("download-pause", item_id.0),
                         widgets::icons::PAUSE,
-                        strings.action_pause,
-                        is_rtl,
-                        palette.elevated_bg,
-                        palette.subtle_hover,
-                        palette.border,
-                        palette.text,
+                        false,
+                        &palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.pause_download(item_id, cx);
                     })),
                 )
                 .child(
-                    action_button(
+                    download_icon_button(
                         ("download-stop", item_id.0),
                         widgets::icons::STOP,
-                        strings.action_stop,
-                        is_rtl,
-                        palette.elevated_bg,
-                        palette.subtle_hover,
-                        palette.border,
-                        palette.text,
+                        false,
+                        &palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.cancel_download(item_id, cx);
@@ -651,30 +656,22 @@ fn render_download_card(
         DownloadStatus::Paused => {
             actions = actions
                 .child(
-                    action_button(
+                    download_icon_button(
                         ("download-resume", item_id.0),
                         widgets::icons::PLAY,
-                        strings.action_resume,
-                        is_rtl,
-                        palette.accent,
-                        palette.accent_hover,
-                        palette.accent,
-                        rgb(0xffffff),
+                        true,
+                        &palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.resume_download(item_id, cx);
                     })),
                 )
                 .child(
-                    action_button(
+                    download_icon_button(
                         ("download-stop", item_id.0),
                         widgets::icons::STOP,
-                        strings.action_stop,
-                        is_rtl,
-                        palette.elevated_bg,
-                        palette.subtle_hover,
-                        palette.border,
-                        palette.text,
+                        false,
+                        &palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.cancel_download(item_id, cx);
@@ -683,15 +680,11 @@ fn render_download_card(
         }
         DownloadStatus::Queued => {
             actions = actions.child(
-                action_button(
+                download_icon_button(
                     ("download-stop", item_id.0),
                     widgets::icons::STOP,
-                    strings.action_stop,
-                    is_rtl,
-                    palette.elevated_bg,
-                    palette.subtle_hover,
-                    palette.border,
-                    palette.text,
+                    false,
+                    &palette,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.cancel_download(item_id, cx);
@@ -704,30 +697,22 @@ fn render_download_card(
                 let path_for_copy = path;
                 actions = actions
                     .child(
-                        action_button(
+                        download_icon_button(
                             ("download-play", item_id.0),
                             widgets::icons::PLAY,
-                            strings.action_play,
-                            is_rtl,
-                            palette.elevated_bg,
-                            palette.subtle_hover,
-                            palette.border,
-                            palette.text,
+                            false,
+                            &palette,
                         )
                         .on_click(cx.listener(move |this, _, _, _| {
                             this.open_download_file(&path_for_play);
                         })),
                     )
                     .child(
-                        action_button(
+                        download_icon_button(
                             ("download-copy-path", item_id.0),
-                            widgets::icons::LINK,
-                            strings.action_copy_path,
-                            is_rtl,
-                            palette.elevated_bg,
-                            palette.subtle_hover,
-                            palette.border,
-                            palette.text,
+                            widgets::icons::COPY,
+                            false,
+                            &palette,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.copy_download_path(&path_for_copy, cx);
@@ -736,15 +721,11 @@ fn render_download_card(
             }
             let item_for_open = item.clone();
             actions = actions.child(
-                action_button(
+                download_icon_button(
                     ("download-open", item_id.0),
-                    widgets::icons::FOLDER,
-                    strings.action_open_folder,
-                    is_rtl,
-                    palette.elevated_bg,
-                    palette.subtle_hover,
-                    palette.border,
-                    palette.text,
+                    widgets::icons::FOLDER_OPEN,
+                    false,
+                    &palette,
                 )
                 .on_click(cx.listener(move |this, _, _, _| {
                     this.open_download_folder(&item_for_open);
@@ -754,30 +735,22 @@ fn render_download_card(
         DownloadStatus::Failed { .. } | DownloadStatus::Cancelled => {
             actions = actions
                 .child(
-                    action_button(
+                    download_icon_button(
                         ("download-retry", item_id.0),
                         widgets::icons::REFRESH,
-                        strings.action_retry,
-                        is_rtl,
-                        palette.accent,
-                        palette.accent_hover,
-                        palette.accent,
-                        rgb(0xffffff),
+                        true,
+                        &palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.retry_download(item_id, cx);
                     })),
                 )
                 .child(
-                    action_button(
+                    download_icon_button(
                         ("download-remove", item_id.0),
                         widgets::icons::DELETE,
-                        strings.action_clear,
-                        is_rtl,
-                        palette.elevated_bg,
-                        palette.subtle_hover,
-                        palette.border,
-                        palette.muted,
+                        false,
+                        &palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.remove_download(item_id, cx);
@@ -787,38 +760,18 @@ fn render_download_card(
     }
 
     actions = actions.child(
-        action_button(
+        download_icon_button(
             ("download-log-toggle", item_id.0),
-            widgets::icons::LOG,
-            if is_log_open {
-                strings.action_hide_log
-            } else {
-                strings.action_view_log
-            },
-            is_rtl,
-            if is_log_open {
-                palette.accent_subtle
-            } else {
-                palette.elevated_bg
-            },
-            palette.subtle_hover,
-            if is_log_open {
-                palette.accent_subtle_border
-            } else {
-                palette.border
-            },
-            if is_log_open {
-                palette.accent_fg
-            } else {
-                palette.text
-            },
+            widgets::icons::MORE,
+            is_log_open,
+            &palette,
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_download_log(item_id, cx);
         })),
     );
 
-    let main_row = rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_3())
+    let main_row = rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap(px(10.)))
         .child(render_thumbnail(item, thumbnails, &palette))
         .child(info_col)
         .child(actions);
@@ -831,7 +784,7 @@ fn render_download_card(
             .flex_col()
             .gap_3()
             .p_3()
-            .rounded(px(8.))
+            .rounded(px(12.))
             .bg(palette.card_bg)
             .border_1()
             .border_color(palette.border),
@@ -841,11 +794,6 @@ fn render_download_card(
 
     if let Some(log_text) = expanded_log {
         let trimmed = log_text.trim();
-        let fallback_text: SharedString = if is_rtl {
-            "لا توجد مخرجات في السجل بعد.".into()
-        } else {
-            "No log output yet.".into()
-        };
 
         let log_header = rtl::row_dir(
             is_rtl,
@@ -869,7 +817,7 @@ fn render_download_card(
         .child(
             action_button(
                 ("download-log-copy", item_id.0),
-                widgets::icons::PASTE,
+                widgets::icons::COPY,
                 strings.action_copy_log,
                 is_rtl,
                 palette.elevated_bg,
@@ -886,7 +834,7 @@ fn render_download_card(
         if trimmed.is_empty() {
             lines_col = lines_col.child(
                 rtl::text_dir(is_rtl, div().w_full().text_xs().text_color(palette.muted))
-                    .child(fallback_text),
+                    .child(strings.log_empty),
             );
         } else {
             for line in log_text.lines() {
@@ -939,101 +887,12 @@ pub fn render_queue_section_with_details(
     strings: &'static Strings,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement + use<> {
-    let lang = if is_rtl {
-        Language::Arabic
-    } else {
-        Language::English
-    };
-
     let filtered: Vec<&UiDownloadItem> = items
         .iter()
         .filter(|item| filter_matches(item, filter))
         .collect();
 
-    let filters = [
-        (QueueFilter::All, "queue-filter-all", strings.filter_all),
-        (
-            QueueFilter::Active,
-            "queue-filter-active",
-            strings.filter_active,
-        ),
-        (
-            QueueFilter::Completed,
-            "queue-filter-completed",
-            strings.filter_completed,
-        ),
-        (
-            QueueFilter::Failed,
-            "queue-filter-failed",
-            strings.filter_failed,
-        ),
-    ];
-
-    let mut filter_pills = rtl::row_dir(is_rtl, div().flex().items_center().gap_2());
-    for (filter_item, id, label) in filters {
-        let count = count_for_filter(items, filter_item);
-        let active = filter == filter_item
-            || (filter_item == QueueFilter::Active && filter == QueueFilter::Running);
-        let label_color = if active { rgb(0xffffff) } else { palette.text };
-        let count_color = if active { rgb(0xffffff) } else { palette.muted };
-
-        filter_pills = filter_pills.child(
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                .bg(if active {
-                    palette.accent
-                } else {
-                    palette.surface_alt
-                })
-                .border_color(if active {
-                    palette.accent
-                } else {
-                    palette.border
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_queue_filter(filter_item, cx);
-                }))
-                .child(
-                    rtl::row_dir(
-                        is_rtl,
-                        div().flex().items_center().gap_1().text_color(label_color),
-                    )
-                    .child(label)
-                    .child(rtl::ltr_chip(format!("({count})"), count_color)),
-                ),
-        );
-    }
-
-    let header = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_3(),
-    )
-    .child(
-        rtl::text_dir(
-            is_rtl,
-            div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.text),
-        )
-        .child(downloads_count_label(lang, filtered.len())),
-    )
-    .child(filter_pills);
-
-    let list_body = if filtered.is_empty() {
+    if filtered.is_empty() {
         rtl::align_start(
             is_rtl,
             div()
@@ -1074,21 +933,11 @@ pub fn render_queue_section_with_details(
 
         div()
             .id("queue-scroll")
-            .w_full()
-            .flex_1()
-            .min_h(px(0.))
+            .size_full()
             .overflow_y_scroll()
             .child(cards_col)
             .into_any_element()
-    };
-
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(header)
-        .child(list_body)
+    }
 }
 
 #[cfg(test)]

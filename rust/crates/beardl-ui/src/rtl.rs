@@ -51,13 +51,19 @@ pub fn toggle_track(
 ) -> Stateful<Div> {
     let track = div()
         .id(id)
-        .w(px(42.))
-        .h(px(22.))
+        .w(px(40.))
+        .h(px(20.))
         .rounded_full()
         .px(px(3.))
         .flex()
         .flex_row()
         .items_center()
+        .border_1()
+        .border_color(if is_on {
+            theme.accent
+        } else {
+            theme.control_border
+        })
         .bg(if is_on { theme.accent } else { theme.track_bg });
 
     let track = if toggle_justify_on_right(is_rtl, is_on) {
@@ -68,8 +74,8 @@ pub fn toggle_track(
 
     track.child(
         div()
-            .w(px(16.))
-            .h(px(16.))
+            .w(px(14.))
+            .h(px(14.))
             .rounded_full()
             .bg(rgb(0xffffff)),
     )

@@ -43,6 +43,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("BearDL".into()),
+                    appears_transparent: true,
                     ..Default::default()
                 }),
                 ..Default::default()

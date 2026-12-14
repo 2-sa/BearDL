@@ -15,7 +15,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.System;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
@@ -140,34 +139,22 @@ public sealed partial class DownloadRow : UserControl
 
     public async Task TriggerAddedStateAsync(DownloadAddedEventArgs args)
     {
-        SoftwareBitmapSource? thumbnailSource = null;
+        BitmapImage? thumbnailSource = null;
         try
         {
-            const uint maxThumbnailWidth = 192;
-            const uint maxThumbnailHeight = 108;
+            const int decodeThumbnailWidth = 192;
             using var thumbnailMemoryStream = await _thumbnailService.GetImageStreamAsync(args.Url);
-            using var thumbnailStream = thumbnailMemoryStream.AsRandomAccessStream();
-            var thumbnailDecoder = await BitmapDecoder.CreateAsync(thumbnailStream);
-            var transform = new BitmapTransform
+            if (thumbnailMemoryStream.Length > 0)
             {
-                InterpolationMode = BitmapInterpolationMode.Fant
-            };
-            var pixelWidth = thumbnailDecoder.PixelWidth;
-            var pixelHeight = thumbnailDecoder.PixelHeight;
-            if (pixelWidth > 0 && pixelHeight > 0 && (pixelWidth > maxThumbnailWidth || pixelHeight > maxThumbnailHeight))
-            {
-                var scale = Math.Min((double)maxThumbnailWidth / pixelWidth, (double)maxThumbnailHeight / pixelHeight);
-                transform.ScaledWidth = Math.Max(1u, (uint)Math.Round(pixelWidth * scale));
-                transform.ScaledHeight = Math.Max(1u, (uint)Math.Round(pixelHeight * scale));
+                using var thumbnailStream = thumbnailMemoryStream.AsRandomAccessStream();
+                var bitmapImage = new BitmapImage
+                {
+                    DecodePixelWidth = decodeThumbnailWidth,
+                    DecodePixelType = DecodePixelType.Physical
+                };
+                await bitmapImage.SetSourceAsync(thumbnailStream);
+                thumbnailSource = bitmapImage;
             }
-            using var thumbnailBitmap = await thumbnailDecoder.GetSoftwareBitmapAsync(
-                BitmapPixelFormat.Bgra8,
-                BitmapAlphaMode.Premultiplied,
-                transform,
-                ExifOrientationMode.RespectExifOrientation,
-                ColorManagementMode.DoNotColorManage);
-            thumbnailSource = new SoftwareBitmapSource();
-            await thumbnailSource.SetBitmapAsync(thumbnailBitmap);
         }
         catch
         {

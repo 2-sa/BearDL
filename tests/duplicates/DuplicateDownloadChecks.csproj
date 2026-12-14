@@ -8,5 +8,6 @@
     <ItemGroup>
         <Compile Include="../../Nickvision.Parabolic.Shared/Models/DuplicateDownload.cs" Link="DuplicateDownload.cs" />
         <Compile Include="../../Nickvision.Parabolic.Shared/Helpers/StringExtensions.cs" Link="StringExtensions.cs" />
+        <Compile Include="../../Nickvision.Parabolic.Shared/Helpers/CredentialUrlMatcher.cs" Link="CredentialUrlMatcher.cs" />
     </ItemGroup>
 </Project>

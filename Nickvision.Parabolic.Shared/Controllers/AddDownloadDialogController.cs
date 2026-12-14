@@ -39,6 +39,7 @@ public class AddDownloadDialogController
     public bool PreviousReverseDownloadOrder => _configurationService.PreviousReverseDownloadOrder;
     public string PreviousSaveFolder => _configurationService.PreviousSaveFolder;
     public bool FastDownload => _configurationService.FastDownload;
+    public bool AutoUseKeyringCredentials => _configurationService.AutoUseKeyringCredentials;
     public Func<string, Task<bool>>? ConfirmDuplicateDownloadAsync { get; set; }
     public bool PreviousSplitChapters => _configurationService.PreviousSplitChapters;
     public Dictionary<MediaFileType, string> PreviousVideoFormatIds => _configurationService.PreviousVideoFormatIds;
@@ -72,7 +73,17 @@ public class AddDownloadDialogController
         set => _configurationService.PreviousDownloadImmediatelyAsVideo = value;
     }
 
-    public async Task AddFastDownloadsAsync(Uri url, Credential? credential, string? selectedSaveFolder = null)
+    public async Task<Credential?> FindMatchingCredentialAsync(Uri url)
+    {
+        if (url.IsFile || !_configurationService.AutoUseKeyringCredentials)
+        {
+            return null;
+        }
+        var credentials = await _keyringService.GetAllCredentialAsync();
+        return CredentialMatcher.FindBestMatch(credentials, url);
+    }
+
+    public async Task AddFastDownloadsAsync(Uri url, Credential? credential, string? selectedSaveFolder = null, bool allowAutoCredential = true)
     {
         // Snapshot the destination before background discovery. Do not overwrite
         // the quality and file type remembered by the normal configuration dialog.
@@ -86,8 +97,12 @@ public class AddDownloadDialogController
             // Bound background extraction processes and retained playlist data.
             await s_fastDownloadSlots.WaitAsync(cancellationToken);
             acquiredSlot = true;
+            if (credential is null && allowAutoCredential && !url.IsFile && _configurationService.AutoUseKeyringCredentials)
+            {
+                credential = await FindMatchingCredentialAsync(url);
+            }
             var result = url.IsFile
-                ? await _discoveryService.GetForBatchFileAsync(url.LocalPath, credential, cancellationToken)
+                ? await _discoveryService.GetForBatchFileAsync(url.LocalPath, credential, cancellationToken, allowAutoCredential)
                 : await _discoveryService.GetForUrlAsync(url, credential, cancellationToken);
             if (result.Media.Count == 0)
             {
@@ -106,7 +121,7 @@ public class AddDownloadDialogController
                 }
                 options.Add(new DownloadOptions(media.Url)
                 {
-                    Credential = credential,
+                    Credential = media.Credential ?? credential,
                     SaveFolder = folder,
                     SaveFilename = $"{(result.IsPlaylist ? $"{i + 1} - " : string.Empty)}{media.Title.SanitizeForFilename(_configurationService.LimitCharacters)}",
                     FileType = media.Type == MediaType.Audio ? MediaFileType.Audio : MediaFileType.MP4,
@@ -199,7 +214,7 @@ public class AddDownloadDialogController
             }
             options.Add(new DownloadOptions(media.Url)
             {
-                Credential = context.Credential,
+                Credential = media.Credential ?? context.Credential,
                 SaveFilename = $"{(numberTitles ? $"{titleNumber++} - " : string.Empty)}{(string.IsNullOrEmpty(item.Filename) ? media.Title : item.Filename.SanitizeForFilename(_configurationService.LimitCharacters))}",
                 SaveFolder = Path.Combine(!string.IsNullOrEmpty(media.SuggestedSaveFolder) ? media.SuggestedSaveFolder : saveFolder, context.Title.SanitizeForFilename(_configurationService.LimitCharacters)),
                 FileType = selectedFileType.Value.IsVideo && media.Type == MediaType.Audio ? _configurationService.PreviousAudioOnlyFileType : selectedFileType.Value,
@@ -275,7 +290,7 @@ public class AddDownloadDialogController
         }
         var options = new DownloadOptions(media.Url)
         {
-            Credential = context.Credential,
+            Credential = media.Credential ?? context.Credential,
             SaveFilename = string.IsNullOrEmpty(saveFilename) ? media.Title : saveFilename.SanitizeForFilename(_configurationService.LimitCharacters),
             SaveFolder = saveFolder,
             FileType = selectedFileType.Value,
@@ -339,11 +354,15 @@ public class AddDownloadDialogController
         _discoveryContextMap.Remove(context.Id);
     }
 
-    public async Task<DiscoveryContext?> DiscoverAsync(Uri url, Credential? credential, CancellationToken cancellationToken)
+    public async Task<DiscoveryContext?> DiscoverAsync(Uri url, Credential? credential, CancellationToken cancellationToken, bool allowAutoCredential = true)
     {
         try
         {
-            var res = url.IsFile ? await _discoveryService.GetForBatchFileAsync(url.LocalPath, credential, cancellationToken) : await _discoveryService.GetForUrlAsync(url, credential, cancellationToken);
+            if (credential is null && allowAutoCredential && !url.IsFile && _configurationService.AutoUseKeyringCredentials)
+            {
+                credential = await FindMatchingCredentialAsync(url);
+            }
+            var res = url.IsFile ? await _discoveryService.GetForBatchFileAsync(url.LocalPath, credential, cancellationToken, allowAutoCredential) : await _discoveryService.GetForUrlAsync(url, credential, cancellationToken);
             if (res.FailedUrls.Count > 0)
             {
                 _notificationService.Send(new AppNotification(_translationService._("Some links could not be processed. Available media will still be shown."), NotificationSeverity.Warning)

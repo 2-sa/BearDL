@@ -36,6 +36,13 @@ public static class IConfigurationServiceExtensions
             set => configurationService.Set("WarnBeforeDuplicateDownload", value);
         }
 
+        public bool AutoUseKeyringCredentials
+        {
+            get => configurationService.Get("AutoUseKeyringCredentials", true);
+
+            set => configurationService.Set("AutoUseKeyringCredentials", value);
+        }
+
         public int AriaMaxConnectionsPerServer
         {
             get => configurationService.Get("AriaMaxConnectionsPerServer", 16);

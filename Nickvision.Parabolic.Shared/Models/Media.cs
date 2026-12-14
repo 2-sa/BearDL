@@ -1,6 +1,7 @@
 using Nickvision.Desktop.Application;
 using Nickvision.Desktop.Globalization;
 using Nickvision.Desktop.Helpers;
+using Nickvision.Desktop.Keyring;
 using Nickvision.Parabolic.Shared.Helpers;
 using System;
 using System.Collections.Generic;
@@ -20,6 +21,7 @@ public class Media
     public List<SubtitleLanguage> Subtitles { get; }
     public Uri ThumbnailUrl { get; }
     public string SuggestedSaveFolder { get; }
+    public Credential? Credential { get; set; }
 
     private Media(string suggestedSaveFolder, string suggestedSaveFilename)
     {

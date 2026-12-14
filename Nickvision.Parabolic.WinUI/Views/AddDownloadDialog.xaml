@@ -60,7 +60,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="LblUseAuthentication" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <ToggleSwitch x:Name="TglUseAuthentication" Grid.Column="1" FlowDirection="LeftToRight" MinWidth="0" VerticalAlignment="Center" OnContent="" OffContent=""/>
+                            <ToggleSwitch x:Name="TglUseAuthentication" Grid.Column="1" FlowDirection="LeftToRight" MinWidth="0" VerticalAlignment="Center" OnContent="" OffContent="" Toggled="TglUseAuthentication_Toggled"/>
                         </Grid>
 
                         <StackPanel Orientation="Vertical" Spacing="6" Visibility="{x:Bind TglUseAuthentication.IsOn, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -74,12 +74,12 @@
 
                             <StackPanel Spacing="6" Visibility="{Binding Visibility, ElementName=TxtUsername}">
                                 <TextBlock x:Name="LblUsername"/>
-                                <TextBox Style="{StaticResource PageTextBoxStyle}" x:Name="TxtUsername" FlowDirection="LeftToRight" Visibility="Collapsed" AutomationProperties.LabeledBy="{Binding ElementName=LblUsername}"/>
+                                <TextBox Style="{StaticResource PageTextBoxStyle}" x:Name="TxtUsername" FlowDirection="LeftToRight" Visibility="Collapsed" AutomationProperties.LabeledBy="{Binding ElementName=LblUsername}" TextChanged="TxtAuthManual_TextChanged"/>
                             </StackPanel>
 
                             <StackPanel Spacing="6" Visibility="{Binding Visibility, ElementName=TxtPassword}">
                                 <TextBlock x:Name="LblPassword"/>
-                                <PasswordBox Style="{StaticResource PagePasswordBoxStyle}" x:Name="TxtPassword" FlowDirection="LeftToRight" Visibility="Collapsed" AutomationProperties.LabeledBy="{Binding ElementName=LblPassword}"/>
+                                <PasswordBox Style="{StaticResource PagePasswordBoxStyle}" x:Name="TxtPassword" FlowDirection="LeftToRight" Visibility="Collapsed" AutomationProperties.LabeledBy="{Binding ElementName=LblPassword}" PasswordChanged="TxtAuthManual_PasswordChanged"/>
                             </StackPanel>
                         </StackPanel>
 

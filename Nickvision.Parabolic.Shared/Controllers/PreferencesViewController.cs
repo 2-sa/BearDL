@@ -169,6 +169,13 @@ public class PreferencesViewController
         set => _configurationService.WarnBeforeDuplicateDownload = value;
     }
 
+    public bool AutoUseKeyringCredentials
+    {
+        get => _configurationService.AutoUseKeyringCredentials;
+
+        set => _configurationService.AutoUseKeyringCredentials = value;
+    }
+
     public int AriaMaxConnectionsPerServer
     {
         get => _configurationService.AriaMaxConnectionsPerServer;

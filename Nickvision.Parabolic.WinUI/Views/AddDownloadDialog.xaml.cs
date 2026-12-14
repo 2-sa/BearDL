@@ -21,7 +21,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
-using Windows.Graphics.Imaging;
 
 namespace Nickvision.Parabolic.WinUI.Views;
 
@@ -55,6 +54,9 @@ public sealed partial class AddDownloadDialog : ContentDialog
     private readonly ITranslationService _translationService;
     private DiscoveryContext? _discoveryContext;
     private bool _isUpdatingSubtitleSelection;
+    private bool _authUserOverride;
+    private bool _isAutoSelectingAuth;
+    private int _autoCredentialLookupVersion;
 
     public WindowId? WindowId { get; set; }
 
@@ -171,8 +173,18 @@ public sealed partial class AddDownloadDialog : ContentDialog
 
     public async new Task<ContentDialogResult> ShowAsync()
     {
-        CmbCredential.ItemsSource = (await _controller.GetAvailableCredentialsAsync()).ToBindableSelectonItems();
-        CmbCredential.SelectSelectionItem();
+        _authUserOverride = false;
+        _isAutoSelectingAuth = true;
+        try
+        {
+            CmbCredential.ItemsSource = (await _controller.GetAvailableCredentialsAsync()).ToBindableSelectonItems();
+            CmbCredential.SelectSelectionItem();
+            TglUseAuthentication.IsOn = false;
+        }
+        finally
+        {
+            _isAutoSelectingAuth = false;
+        }
         ViewStack.SelectedIndex = (int)Pages.Discover;
         SetViewport(420);
         var fastDownload = _controller.FastDownload;
@@ -198,6 +210,7 @@ public sealed partial class AddDownloadDialog : ContentDialog
                 }
             }
         }
+        await SyncAutoCredentialAsync();
         var result = await base.ShowAsync();
         if (result != ContentDialogResult.Primary)
         {
@@ -207,7 +220,7 @@ public sealed partial class AddDownloadDialog : ContentDialog
         {
             // The URL dialog has closed. Prepare and queue every item in the
             // background; this task handles failures through app notifications.
-            _ = _controller.AddFastDownloadsAsync(ParseInputUrl(TxtUrl.Text), TglUseAuthentication.IsOn ? GetSelectedCredential() : null, TxtFastSaveFolder.Text);
+            _ = _controller.AddFastDownloadsAsync(ParseInputUrl(TxtUrl.Text), TglUseAuthentication.IsOn ? GetSelectedCredential() : null, TxtFastSaveFolder.Text, !_authUserOverride);
             return result;
         }
         var cancellationToken = new CancellationTokenSource();
@@ -266,11 +279,20 @@ public sealed partial class AddDownloadDialog : ContentDialog
 
     public async Task<ContentDialogResult> ShowCustomDiscoverAsync(Uri url)
     {
+        _authUserOverride = false;
         TxtUrl.Text = url.ToString();
         IsPrimaryButtonEnabled = true;
-        CmbCredential.ItemsSource = (await _controller.GetAvailableCredentialsAsync()).ToBindableSelectonItems();
-        CmbCredential.SelectSelectionItem();
-        TglUseAuthentication.IsOn = false;
+        _isAutoSelectingAuth = true;
+        try
+        {
+            CmbCredential.ItemsSource = (await _controller.GetAvailableCredentialsAsync()).ToBindableSelectonItems();
+            CmbCredential.SelectSelectionItem();
+            TglUseAuthentication.IsOn = false;
+        }
+        finally
+        {
+            _isAutoSelectingAuth = false;
+        }
         TglDownloadImmediatelyAsVideo.IsOn = false;
         TglDownloadImmediatelyAsAudio.IsOn = false;
         var cancellationToken = new CancellationTokenSource();
@@ -342,12 +364,73 @@ public sealed partial class AddDownloadDialog : ContentDialog
         return new Uri(text.Trim());
     }
 
+    private static bool TryParseInputHttpUrl(string? text, out Uri uri)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && text.TryExtractHttpUri(out uri))
+        {
+            return true;
+        }
+        if (!string.IsNullOrWhiteSpace(text) && !text.StartsWith("//", StringComparison.Ordinal) && Uri.TryCreate(text.Trim(), UriKind.Absolute, out var parsed) && !parsed.IsFile)
+        {
+            uri = parsed;
+            return true;
+        }
+        uri = null!;
+        return false;
+    }
+
+    private async Task SyncAutoCredentialAsync()
+    {
+        if (_authUserOverride || !_controller.AutoUseKeyringCredentials)
+        {
+            return;
+        }
+        var lookupVersion = Interlocked.Increment(ref _autoCredentialLookupVersion);
+        Credential? matched = null;
+        if (TryParseInputHttpUrl(TxtUrl.Text, out var uri))
+        {
+            matched = await _controller.FindMatchingCredentialAsync(uri);
+        }
+        if (lookupVersion != _autoCredentialLookupVersion || _authUserOverride)
+        {
+            return;
+        }
+        if (CmbCredential.ItemsSource is not IEnumerable<BindableSelectionItem> items)
+        {
+            return;
+        }
+        _isAutoSelectingAuth = true;
+        try
+        {
+            if (matched is not null)
+            {
+                var matchedItem = items.FirstOrDefault(x => x.ToSelectionItem<Credential?>()?.Value?.Name == matched.Name);
+                if (matchedItem is not null)
+                {
+                    CmbCredential.SelectedItem = matchedItem;
+                    TglUseAuthentication.IsOn = true;
+                    return;
+                }
+            }
+            var manualItem = items.FirstOrDefault(x => x.ToSelectionItem<Credential?>()?.Value is null);
+            if (manualItem is not null)
+            {
+                CmbCredential.SelectedItem = manualItem;
+            }
+            TglUseAuthentication.IsOn = false;
+        }
+        finally
+        {
+            _isAutoSelectingAuth = false;
+        }
+    }
+
     private async Task DiscoverMediaAsync(CancellationToken cancellationToken)
     {
-        var credential = GetSelectedCredential();
+        var credential = TglUseAuthentication.IsOn ? GetSelectedCredential() : null;
         _controller.PreviousDownloadImmediatelyAsVideo = TglDownloadImmediatelyAsVideo.IsOn;
         _controller.PreviousDownloadImmediatelyAsAudio = TglDownloadImmediatelyAsAudio.IsOn;
-        _discoveryContext = await _controller.DiscoverAsync(ParseInputUrl(TxtUrl.Text), credential, cancellationToken);
+        _discoveryContext = await _controller.DiscoverAsync(ParseInputUrl(TxtUrl.Text), credential, cancellationToken, !_authUserOverride);
         if (cancellationToken.IsCancellationRequested)
         {
             return;
@@ -360,15 +443,22 @@ public sealed partial class AddDownloadDialog : ContentDialog
             }
             return;
         }
-        SoftwareBitmapSource? thumbnailSource = null;
+        BitmapImage? thumbnailSource = null;
         try
         {
+            const int decodeThumbnailWidth = 192;
             using var thumbnailMemoryStream = await _controller.GetThumbnailImageStreamAsync(_discoveryContext);
-            using var thumbnailStream = thumbnailMemoryStream.AsRandomAccessStream();
-            var thumbnailDecoder = await BitmapDecoder.CreateAsync(thumbnailStream);
-            var thumbnailBitmap = await thumbnailDecoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-            thumbnailSource = new SoftwareBitmapSource();
-            await thumbnailSource.SetBitmapAsync(thumbnailBitmap);
+            if (thumbnailMemoryStream.Length > 0)
+            {
+                using var thumbnailStream = thumbnailMemoryStream.AsRandomAccessStream();
+                var bitmapImage = new BitmapImage
+                {
+                    DecodePixelWidth = decodeThumbnailWidth,
+                    DecodePixelType = DecodePixelType.Physical
+                };
+                await bitmapImage.SetSourceAsync(thumbnailStream);
+                thumbnailSource = bitmapImage;
+            }
         }
         catch
         {
@@ -507,7 +597,11 @@ public sealed partial class AddDownloadDialog : ContentDialog
             (CmbPlaylistPostProcessorArgument.SelectedItem as BindableSelectionItem)!.ToSelectionItem<PostProcessorArgument?>()!);
     }
 
-    private void TxtUrl_TextChanged(object? sender, TextChangedEventArgs e) => IsPrimaryButtonEnabled = TxtUrl.Text.TryExtractHttpUri(out _) || (!TxtUrl.Text.StartsWith("//") && Uri.TryCreate(TxtUrl.Text, UriKind.Absolute, out _));
+    private void TxtUrl_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        IsPrimaryButtonEnabled = TxtUrl.Text.TryExtractHttpUri(out _) || (!TxtUrl.Text.StartsWith("//") && Uri.TryCreate(TxtUrl.Text, UriKind.Absolute, out _));
+        _ = SyncAutoCredentialAsync();
+    }
 
     private async void BtnSelectBatchFile_Click(object? sender, RoutedEventArgs e)
     {
@@ -523,11 +617,39 @@ public sealed partial class AddDownloadDialog : ContentDialog
         }
     }
 
+    private void TglUseAuthentication_Toggled(object? sender, RoutedEventArgs e)
+    {
+        if (!_isAutoSelectingAuth)
+        {
+            _authUserOverride = true;
+        }
+    }
+
     private void CmbCredential_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        var visibility = (CmbCredential.SelectedItem as BindableSelectionItem)!.ToSelectionItem<Credential?>()!.Value is null ? Visibility.Visible : Visibility.Collapsed;
+        if (!_isAutoSelectingAuth)
+        {
+            _authUserOverride = true;
+        }
+        var visibility = (CmbCredential.SelectedItem as BindableSelectionItem)?.ToSelectionItem<Credential?>()?.Value is null ? Visibility.Visible : Visibility.Collapsed;
         TxtUsername.Visibility = visibility;
         TxtPassword.Visibility = visibility;
+    }
+
+    private void TxtAuthManual_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (!_isAutoSelectingAuth)
+        {
+            _authUserOverride = true;
+        }
+    }
+
+    private void TxtAuthManual_PasswordChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_isAutoSelectingAuth)
+        {
+            _authUserOverride = true;
+        }
     }
 
     private void TglDownloadImmediatelyAsVideo_Toggled(object? sender, RoutedEventArgs e)

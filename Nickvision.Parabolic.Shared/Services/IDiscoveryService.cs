@@ -8,6 +8,6 @@ namespace Nickvision.Parabolic.Shared.Services;
 
 public interface IDiscoveryService
 {
-    Task<DiscoveryResult> GetForBatchFileAsync(string path, Credential? credential = null, CancellationToken cancellationToken = default);
+    Task<DiscoveryResult> GetForBatchFileAsync(string path, Credential? credential = null, CancellationToken cancellationToken = default, bool allowAutoCredential = true);
     Task<DiscoveryResult> GetForUrlAsync(Uri url, Credential? credential = null, CancellationToken cancellationToken = default);
 }

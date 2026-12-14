@@ -77,6 +77,11 @@ Adw.PreferencesDialog root {
         subtitle: _("Ask before adding a link that is already downloading or has a saved file.");
       }
 
+      Adw.SwitchRow autoUseKeyringCredentialsRow {
+        title: _("Auto-use keyring credentials");
+        subtitle: _("Automatically match download URLs with saved keyring credentials");
+      }
+
       Adw.SpinRow maxNumberOfActiveDownloadsRow {
         title: _("Max Number of Running Downloads");
         numeric: true;

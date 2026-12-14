@@ -20,6 +20,7 @@ public class DiscoveryService : IDiscoveryService
 
     private readonly ILogger<DiscoveryService> _logger;
     private readonly IConfigurationService _configurationService;
+    private readonly IKeyringService _keyringService;
     private readonly IThumbnailService _thumbnailService;
     private readonly ITranslationService _translationService;
     private readonly IYtdlpExecutableService _ytdlpExecutableService;
@@ -29,21 +30,27 @@ public class DiscoveryService : IDiscoveryService
         BatchFileDelimiter = '|';
     }
 
-    public DiscoveryService(ILogger<DiscoveryService> logger, IConfigurationService configurationService, IThumbnailService thumbnailService, ITranslationService translationService, IYtdlpExecutableService ytdlpExecutableService)
+    public DiscoveryService(ILogger<DiscoveryService> logger, IConfigurationService configurationService, IKeyringService keyringService, IThumbnailService thumbnailService, ITranslationService translationService, IYtdlpExecutableService ytdlpExecutableService)
     {
         _logger = logger;
         _configurationService = configurationService;
+        _keyringService = keyringService;
         _thumbnailService = thumbnailService;
         _translationService = translationService;
         _ytdlpExecutableService = ytdlpExecutableService;
     }
 
-    public async Task<DiscoveryResult> GetForBatchFileAsync(string path, Credential? credential = null, CancellationToken cancellationToken = default)
+    public async Task<DiscoveryResult> GetForBatchFileAsync(string path, Credential? credential = null, CancellationToken cancellationToken = default, bool allowAutoCredential = true)
     {
         var entries = await ParseBatchFileAsync(path, cancellationToken);
         if (entries.Count == 0)
         {
             throw new ArgumentException("The batch file is empty or is of invalid syntax.");
+        }
+        IReadOnlyList<Credential>? savedCredentials = null;
+        if (credential is null && allowAutoCredential && _configurationService.AutoUseKeyringCredentials)
+        {
+            savedCredentials = await _keyringService.GetAllCredentialAsync().ConfigureAwait(false);
         }
         var entryInfos = new DiscoveryResult?[entries.Count];
         var failedUrls = new string?[entries.Count];
@@ -78,7 +85,8 @@ public class DiscoveryService : IDiscoveryService
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                entryInfos[index] = await GetForUrlAsync(entry.Url, credential, entry.SuggestedSaveFolder, entry.SuggestedFilename, cancellationToken).ConfigureAwait(false);
+                var entryCredential = credential ?? (savedCredentials is not null ? CredentialMatcher.FindBestMatch(savedCredentials, entry.Url) : null);
+                entryInfos[index] = await GetForUrlAsync(entry.Url, entryCredential, entry.SuggestedSaveFolder, entry.SuggestedFilename, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception error) when (error is YtdlpException or JsonException or InvalidOperationException or ArgumentException)
@@ -188,6 +196,10 @@ public class DiscoveryService : IDiscoveryService
             }
             foreach (var media in result.Media)
             {
+                if (credential is not null && media.Credential is null)
+                {
+                    media.Credential = credential;
+                }
                 _thumbnailService.MapMedia(media);
             }
             _logger.LogInformation($"Discovered media for {url}: {result.Media.Count} item(s)");

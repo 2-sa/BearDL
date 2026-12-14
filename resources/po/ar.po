@@ -3253,3 +3253,9 @@ msgstr "تنزيل سريع بأعلى جودة"
 
 msgid "Some links could not be processed. Available media will still be shown."
 msgstr "تعذّر تجهيز بعض الروابط. ستظهر الوسائط المتاحة."
+
+msgid "Auto-use keyring credentials"
+msgstr "استخدام حسابات سلسلة المفاتيح تلقائيًا"
+
+msgid "Automatically match download URLs with saved keyring credentials"
+msgstr "مطابقة رابط التنزيل بحساب محفوظ في سلسلة المفاتيح تلقائيًا"

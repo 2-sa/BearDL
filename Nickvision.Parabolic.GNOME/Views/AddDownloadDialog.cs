@@ -26,6 +26,10 @@ public class AddDownloadDialog : Adw.Dialog
     private readonly List<Adw.ActionRow> _subtitlesRows;
     private readonly List<Adw.EntryRow> _playlistItemsRows;
     private readonly List<Gtk.CheckButton> _playlistItemsCheckButtons;
+    private IReadOnlyList<SelectionItem<Credential?>> _availableCredentials;
+    private bool _authUserOverride;
+    private bool _isAutoSelectingAuth;
+    private int _autoCredentialLookupVersion;
 
     [Gtk.Connect("navigationView")]
     private Adw.NavigationView? _navigationView;
@@ -37,6 +41,8 @@ public class AddDownloadDialog : Adw.Dialog
     private Adw.ActionRow? _fastSaveFolderRow;
     [Gtk.Connect("fastSelectSaveFolderButton")]
     private Gtk.Button? _fastSelectSaveFolderButton;
+    [Gtk.Connect("authenticationRow")]
+    private Adw.ExpanderRow? _authenticationRow;
     [Gtk.Connect("authenticationCredentialRow")]
     private Adw.ComboRow? _authenticationCredentialRow;
     [Gtk.Connect("authenticationUsernameRow")]
@@ -173,6 +179,7 @@ public class AddDownloadDialog : Adw.Dialog
         _subtitlesRows = new List<Adw.ActionRow>();
         _playlistItemsRows = new List<Adw.EntryRow>();
         _playlistItemsCheckButtons = new List<Gtk.CheckButton>();
+        _availableCredentials = Array.Empty<SelectionItem<Credential?>>();
         _builder.Connect(this);
         _controller.ConfirmDuplicateDownloadAsync = ConfirmDuplicateDownloadAsync;
         // Load
@@ -191,7 +198,10 @@ public class AddDownloadDialog : Adw.Dialog
         _urlRow!.OnChanged += UrlRow_OnChanged;
         _selectBatchFileRow!.OnActivated += SelectBathFileRow_OnActivated;
         _fastSelectSaveFolderButton!.OnClicked += FastSelectSaveFolderButton_OnClicked;
+        _authenticationRow!.OnNotify += AuthenticationRow_OnNotify;
         _authenticationCredentialRow!.OnNotify += AuthenticationCredentialRow_OnNotify;
+        _authenticationUsernameRow!.OnChanged += AuthenticationManualEntry_OnChanged;
+        _authenticationPasswordRow!.OnChanged += AuthenticationManualEntry_OnChanged;
         _downloadImmediatelyAsVideoRow!.OnNotify += DownloadImmediatelyAsVideoRow_OnNotify;
         _downloadImmediatelyAsAudioRow!.OnNotify += DownloadImmediatelyAsAudioRow_OnNotify;
         _discoverUrlButton!.OnClicked += DiscoverUrlButton_OnClicked;
@@ -218,14 +228,15 @@ public class AddDownloadDialog : Adw.Dialog
     public async Task Present(Uri url, Gtk.Widget? parent)
     {
         base.Present(parent);
-        _authenticationCredentialRow!.SetModel(await _controller.GetAvailableCredentialsAsync());
+        await LoadCredentialsAsync();
         _urlRow!.Text_ = url.ToString();
+        await SyncAutoCredentialAsync();
     }
 
     public new async Task Present(Gtk.Widget? parent)
     {
         base.Present(parent);
-        _authenticationCredentialRow!.SetModel(await _controller.GetAvailableCredentialsAsync());
+        await LoadCredentialsAsync();
         if (string.IsNullOrEmpty(_urlRow!.Text_))
         {
             try
@@ -237,6 +248,24 @@ public class AddDownloadDialog : Adw.Dialog
                 }
             }
             catch { }
+        }
+        await SyncAutoCredentialAsync();
+    }
+
+    private async Task LoadCredentialsAsync()
+    {
+        _authUserOverride = false;
+        _availableCredentials = await _controller.GetAvailableCredentialsAsync();
+        _isAutoSelectingAuth = true;
+        try
+        {
+            _authenticationCredentialRow!.SetModel(_availableCredentials);
+            _authenticationRow!.EnableExpansion = false;
+            _authenticationRow.Expanded = false;
+        }
+        finally
+        {
+            _isAutoSelectingAuth = false;
         }
     }
 
@@ -314,7 +343,68 @@ public class AddDownloadDialog : Adw.Dialog
         return new Uri((text ?? string.Empty).Trim());
     }
 
-    private void UrlRow_OnChanged(Gtk.Editable sender, EventArgs e) => _discoverUrlButton!.Sensitive = (_urlRow!.Text_ is { } text && text.TryExtractHttpUri(out _)) || (!(_urlRow.Text_?.StartsWith("//") ?? false) && Uri.TryCreate(_urlRow.Text_, UriKind.Absolute, out _));
+    private static bool TryParseInputHttpUrl(string? text, out Uri uri)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && text.TryExtractHttpUri(out uri))
+        {
+            return true;
+        }
+        if (!string.IsNullOrWhiteSpace(text) && !text.StartsWith("//", StringComparison.Ordinal) && Uri.TryCreate(text.Trim(), UriKind.Absolute, out var parsed) && !parsed.IsFile)
+        {
+            uri = parsed;
+            return true;
+        }
+        uri = null!;
+        return false;
+    }
+
+    private async Task SyncAutoCredentialAsync()
+    {
+        if (_authUserOverride || !_controller.AutoUseKeyringCredentials || _availableCredentials.Count == 0)
+        {
+            return;
+        }
+        var lookupVersion = Interlocked.Increment(ref _autoCredentialLookupVersion);
+        Credential? matched = null;
+        if (TryParseInputHttpUrl(_urlRow!.Text_, out var uri))
+        {
+            matched = await _controller.FindMatchingCredentialAsync(uri);
+        }
+        if (lookupVersion != _autoCredentialLookupVersion || _authUserOverride)
+        {
+            return;
+        }
+        _isAutoSelectingAuth = true;
+        try
+        {
+            if (matched is not null)
+            {
+                for (var i = 0; i < _availableCredentials.Count; i++)
+                {
+                    if (_availableCredentials[i].Value?.Name == matched.Name)
+                    {
+                        _authenticationCredentialRow!.Selected = (uint)i;
+                        _authenticationRow!.EnableExpansion = true;
+                        _authenticationRow.Expanded = true;
+                        return;
+                    }
+                }
+            }
+            _authenticationCredentialRow!.Selected = 0;
+            _authenticationRow!.EnableExpansion = false;
+            _authenticationRow.Expanded = false;
+        }
+        finally
+        {
+            _isAutoSelectingAuth = false;
+        }
+    }
+
+    private void UrlRow_OnChanged(Gtk.Editable sender, EventArgs e)
+    {
+        _discoverUrlButton!.Sensitive = (_urlRow!.Text_ is { } text && text.TryExtractHttpUri(out _)) || (!(_urlRow.Text_?.StartsWith("//") ?? false) && Uri.TryCreate(_urlRow.Text_, UriKind.Absolute, out _));
+        _ = SyncAutoCredentialAsync();
+    }
 
     private async void SelectBathFileRow_OnActivated(Adw.ButtonRow sender, EventArgs e)
     {
@@ -338,13 +428,34 @@ public class AddDownloadDialog : Adw.Dialog
         catch { }
     }
 
-    private async void AuthenticationCredentialRow_OnNotify(GObject.Object sender, NotifySignalArgs e)
+    private void AuthenticationRow_OnNotify(GObject.Object sender, NotifySignalArgs e)
+    {
+        if (e.Pspec.GetName() == "enable-expansion" && !_isAutoSelectingAuth)
+        {
+            _authUserOverride = true;
+        }
+    }
+
+    private void AuthenticationCredentialRow_OnNotify(GObject.Object sender, NotifySignalArgs e)
     {
         if (e.Pspec.GetName() == "selected-item")
         {
-            var visible = (await _controller.GetAvailableCredentialsAsync())[(int)_authenticationCredentialRow!.Selected].Value is null;
+            if (!_isAutoSelectingAuth)
+            {
+                _authUserOverride = true;
+            }
+            var selectedIndex = (int)_authenticationCredentialRow!.Selected;
+            var visible = selectedIndex >= 0 && selectedIndex < _availableCredentials.Count && _availableCredentials[selectedIndex].Value is null;
             _authenticationUsernameRow!.Visible = visible;
             _authenticationPasswordRow!.Visible = visible;
+        }
+    }
+
+    private void AuthenticationManualEntry_OnChanged(Gtk.Editable sender, EventArgs e)
+    {
+        if (!_isAutoSelectingAuth)
+        {
+            _authUserOverride = true;
         }
     }
 
@@ -367,26 +478,33 @@ public class AddDownloadDialog : Adw.Dialog
     private async void DiscoverUrlButton_OnClicked(Gtk.Button sender, EventArgs e)
     {
         Credential? credential = null;
-        if (!string.IsNullOrEmpty(_authenticationUsernameRow!.Text_) || !string.IsNullOrEmpty(_authenticationPasswordRow!.Text_))
+        if (_authenticationRow!.EnableExpansion)
         {
-            credential = new Credential("manual", _authenticationUsernameRow!.Text_ ?? string.Empty, _authenticationPasswordRow!.Text_ ?? string.Empty);
-        }
-        else
-        {
-            credential = (await _controller.GetAvailableCredentialsAsync())[(int)_authenticationCredentialRow!.Selected].Value;
+            if (!string.IsNullOrEmpty(_authenticationUsernameRow!.Text_) || !string.IsNullOrEmpty(_authenticationPasswordRow!.Text_))
+            {
+                credential = new Credential("manual", _authenticationUsernameRow!.Text_ ?? string.Empty, _authenticationPasswordRow!.Text_ ?? string.Empty);
+            }
+            else
+            {
+                var selectedIndex = (int)_authenticationCredentialRow!.Selected;
+                if (selectedIndex >= 0 && selectedIndex < _availableCredentials.Count)
+                {
+                    credential = _availableCredentials[selectedIndex].Value;
+                }
+            }
         }
         if (_controller.FastDownload)
         {
             var url = ParseInputUrl(_urlRow!.Text_);
             Close();
-            _ = _controller.AddFastDownloadsAsync(url, credential, _fastSaveFolderRow!.Subtitle);
+            _ = _controller.AddFastDownloadsAsync(url, credential, _fastSaveFolderRow!.Subtitle, !_authUserOverride);
             return;
         }
         _cancellationTokenSource = new CancellationTokenSource();
         _navigationView!.PushByTag("loading");
         _controller.PreviousDownloadImmediatelyAsVideo = _downloadImmediatelyAsVideoRow!.Active;
         _controller.PreviousDownloadImmediatelyAsAudio = _downloadImmediatelyAsAudioRow!.Active;
-        _discoveryContext = await _controller.DiscoverAsync(ParseInputUrl(_urlRow!.Text_), credential, _cancellationTokenSource.Token);
+        _discoveryContext = await _controller.DiscoverAsync(ParseInputUrl(_urlRow!.Text_), credential, _cancellationTokenSource.Token, !_authUserOverride);
         _cancellationTokenSource.Dispose();
         _cancellationTokenSource = null;
         if (_discoveryContext is null)

@@ -38,6 +38,7 @@ public sealed partial class SettingsPage : Page
             TglPreventSuspend,
             TglFastDownload,
             TglWarnBeforeDuplicateDownload,
+            TglAutoUseKeyringCredentials,
             TglOverwriteFiles,
             TglIncludeMediaId,
             TglIncludeAutoSubtitles,
@@ -98,6 +99,9 @@ public sealed partial class SettingsPage : Page
         RowWarnBeforeDuplicateDownload.Header = _translationService._("Warn Before Duplicate Downloads");
         RowWarnBeforeDuplicateDownload.Description = _translationService._("Ask before adding a link that is already downloading or has a saved file.");
         AutomationProperties.SetName(TglWarnBeforeDuplicateDownload, (string)RowWarnBeforeDuplicateDownload.Header);
+        RowAutoUseKeyringCredentials.Header = _translationService._("Auto-use keyring credentials");
+        RowAutoUseKeyringCredentials.Description = _translationService._("Automatically match download URLs with saved keyring credentials");
+        AutomationProperties.SetName(TglAutoUseKeyringCredentials, (string)RowAutoUseKeyringCredentials.Header);
         RowOverwriteFiles.Header = _translationService._("Overwrite Existing Files");
         AutomationProperties.SetName(TglOverwriteFiles, (string)RowOverwriteFiles.Header);
         RowIncludeMediaId.Header = _translationService._("Include Media Id in Title");
@@ -196,6 +200,7 @@ public sealed partial class SettingsPage : Page
         TglPreviewUpdates.IsOn = _controller.AllowPreviewUpdates;
         TglFastDownload.IsOn = _controller.FastDownload;
         TglWarnBeforeDuplicateDownload.IsOn = _controller.WarnBeforeDuplicateDownload;
+        TglAutoUseKeyringCredentials.IsOn = _controller.AutoUseKeyringCredentials;
         TglPreventSuspend.IsOn = _controller.PreventSuspend;
         CmbHistoryLength.SelectSelectionItem();
         NumActiveDownloads.Value = _controller.MaxNumberOfActiveDownloads;
@@ -480,6 +485,10 @@ public sealed partial class SettingsPage : Page
         else if (ReferenceEquals(toggle, TglWarnBeforeDuplicateDownload) && _controller.WarnBeforeDuplicateDownload != toggle.IsOn)
         {
             _controller.WarnBeforeDuplicateDownload = toggle.IsOn;
+        }
+        else if (ReferenceEquals(toggle, TglAutoUseKeyringCredentials) && _controller.AutoUseKeyringCredentials != toggle.IsOn)
+        {
+            _controller.AutoUseKeyringCredentials = toggle.IsOn;
         }
         else if (ReferenceEquals(toggle, TglPreventSuspend) && _controller.PreventSuspend != toggle.IsOn)
         {

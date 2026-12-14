@@ -50,7 +50,7 @@ jobs:
           msystem: ${{ matrix.variant.subsys }}
           # ARM64 package installation succeeds, but paccache can exit 127.
           cache: ${{ matrix.variant.arch != 'arm64' }}
-          install: mingw-w64-${{ matrix.variant.type }}-gettext-tools mingw-w64-${{ matrix.variant.type }}-yelp-tools
+          install: mingw-w64-${{ matrix.variant.type }}-gettext-tools
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'

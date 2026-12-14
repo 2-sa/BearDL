@@ -88,6 +88,7 @@ mod tests {
         assert_eq!(settings.layout_mode, LayoutMode::Modern);
         assert_eq!(settings.max_concurrent_downloads, 3);
         assert!(settings.warn_before_duplicate_download);
+        assert!(settings.auto_use_keyring_credentials);
         assert!(settings.embed_metadata);
         assert!(settings.embed_subtitles);
         assert_eq!(
@@ -134,6 +135,7 @@ mod tests {
         // Verify expanded fields populated with BearDL defaults
         assert_eq!(settings.layout_mode, LayoutMode::Modern);
         assert!(settings.warn_before_duplicate_download);
+        assert!(settings.auto_use_keyring_credentials);
         assert!(settings.overwrite_existing_files);
         assert!(settings.use_part_files);
         assert_eq!(settings.speed_limit_kib, 1024);

@@ -925,6 +925,29 @@ pub async fn discover_batch_entries(
     settings: &AppSettings,
     credential: Option<&CredentialPair>,
 ) -> Result<DiscoveryResult, CoreError> {
+    discover_batch_entries_with_keyring(
+        ytdlp_bin,
+        title,
+        source_url,
+        entries,
+        settings,
+        credential,
+        &[],
+    )
+    .await
+}
+
+/// Discovers all entries in a batch file concurrently, resolving per-entry keyring credentials
+/// when no explicit credential is provided and `settings.auto_use_keyring_credentials` is enabled.
+pub async fn discover_batch_entries_with_keyring(
+    ytdlp_bin: &Path,
+    title: &str,
+    source_url: &str,
+    entries: &[BatchFileEntry],
+    settings: &AppSettings,
+    credential: Option<&CredentialPair>,
+    keyring_entries: &[crate::keyring::CredentialEntry],
+) -> Result<DiscoveryResult, CoreError> {
     if entries.is_empty() {
         return Err(CoreError::ParseError(
             "Batch file contains no valid URLs".into(),
@@ -955,7 +978,14 @@ pub async fn discover_batch_entries(
         let suggested_name = entry.suggested_filename.clone();
         let suggested_folder = entry.suggested_save_folder.clone();
         let settings_owned = settings.clone();
-        let cred_owned = credential.cloned();
+        let cred_owned = credential.cloned().or_else(|| {
+            if settings.auto_use_keyring_credentials {
+                crate::keyring::find_matching_credential(keyring_entries, &url_owned)
+                    .map(crate::keyring::CredentialEntry::to_pair)
+            } else {
+                None
+            }
+        });
         let ffmpeg_owned = ffmpeg.clone();
         let deno_owned = deno.clone();
         let plugins_owned = plugin_dirs.clone();
@@ -1151,7 +1181,7 @@ pub fn build_download_args(
     args.push("--output".to_string());
     args.push(format!("chapter:%(section_number)03d - {output_stem}.%(ext)s"));
     args.push("--print".to_string());
-    args.push(format!("after_move:{FILE_PRINT_PREFIX}%(filepath)s"));
+    args.push(format!("after_move:{FILE_PRINT_PREFIX}%(filepath)j"));
 
     if request.requires_playlist_items
         && let Some(pos) = request.playlist_position
@@ -1747,16 +1777,40 @@ pub fn parse_final_path_line(line: &str) -> Option<PathBuf> {
         .or_else(|| trimmed.strip_prefix(FINAL_PATH_PREFIX))?
         .trim();
     if path_str.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(path_str))
+        return None;
     }
+    if path_str.starts_with('"')
+        && let Ok(decoded) = serde_json::from_str::<String>(path_str)
+    {
+        let decoded = decoded.trim();
+        if decoded.is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(decoded));
+    }
+    Some(PathBuf::from(path_str))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{Browser, PostProcessorArgument};
+
+    #[test]
+    fn parse_final_path_line_decodes_json_escaped_arabic_paths_and_plain_paths() {
+        let json_line =
+            r#"__BEARDL_FILE__"C:\\Users\\PC\\Downloads\\\u0627\u0633\u0647\u0644 \u0637\u0631\u064a\u0642.mp4""#;
+        assert_eq!(
+            parse_final_path_line(json_line),
+            Some(PathBuf::from(r"C:\Users\PC\Downloads\اسهل طريق.mp4"))
+        );
+
+        let plain_line = "__BEARDL_FILE__C:\\Users\\PC\\Downloads\\video.mp4";
+        assert_eq!(
+            parse_final_path_line(plain_line),
+            Some(PathBuf::from(r"C:\Users\PC\Downloads\video.mp4"))
+        );
+    }
 
     #[test]
     fn parses_discovery_with_leading_warnings_and_muxed_formats() {

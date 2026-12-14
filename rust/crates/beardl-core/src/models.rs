@@ -522,6 +522,8 @@ pub struct AppSettings {
     pub fast_download: bool,
     #[serde(default = "default_true")]
     pub warn_before_duplicate_download: bool,
+    #[serde(default = "default_true")]
+    pub auto_use_keyring_credentials: bool,
     #[serde(default = "default_max_concurrent")]
     pub max_concurrent_downloads: usize,
     #[serde(default = "default_true")]
@@ -616,6 +618,7 @@ impl Default for AppSettings {
             download_dir: default_download_dir(),
             fast_download: false,
             warn_before_duplicate_download: true,
+            auto_use_keyring_credentials: true,
             max_concurrent_downloads: default_max_concurrent(),
             overwrite_existing_files: true,
             limit_characters: default_limit_characters(),

@@ -134,30 +134,32 @@ impl KeyringStore {
 
     pub fn find_for_url(&self, raw_url: &str) -> Option<CredentialEntry> {
         let guard = self.lock_entries();
-        let trimmed = raw_url.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-
-        let Some(target) = parse_normalized_url(trimmed) else {
-            return guard
-                .iter()
-                .find(|entry| entry.url.trim().eq_ignore_ascii_case(trimmed))
-                .cloned();
-        };
-
-        let mut best: Option<((u8, u8, usize, usize), &CredentialEntry)> = None;
-        for entry in guard.iter() {
-            let Some(score) = match_score(&entry.url, &target) else {
-                continue;
-            };
-            if best.as_ref().is_none_or(|(best_score, _)| score > *best_score) {
-                best = Some((score, entry));
-            }
-        }
-
-        best.map(|(_, entry)| entry.clone())
+        find_matching_credential(&guard, raw_url).cloned()
     }
+}
+
+pub fn find_matching_credential<'a>(
+    entries: &'a [CredentialEntry],
+    raw_url: &str,
+) -> Option<&'a CredentialEntry> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let target = parse_normalized_url(trimmed)?;
+
+    let mut best: Option<((u8, u8, usize, usize), &'a CredentialEntry)> = None;
+    for entry in entries {
+        let Some(score) = match_score(&entry.url, &target) else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(best_score, _)| score > *best_score) {
+            best = Some((score, entry));
+        }
+    }
+
+    best.map(|(_, entry)| entry)
 }
 
 fn generate_unique_id(existing: &[CredentialEntry]) -> String {
@@ -218,8 +220,24 @@ fn parse_normalized_url(raw: &str) -> Option<Url> {
         }
         Err(_) => return None,
     };
-    parsed.host_str()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    if host.is_empty() {
+        return None;
+    }
     Some(parsed)
+}
+
+fn normalized_host(url: &Url) -> Option<String> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let stripped = host.strip_prefix("www.").unwrap_or(&host);
+    if stripped.is_empty() {
+        None
+    } else {
+        Some(stripped.to_string())
+    }
 }
 
 fn normalized_path(url: &Url) -> &str {
@@ -228,9 +246,16 @@ fn normalized_path(url: &Url) -> &str {
 
 fn match_score(entry_raw_url: &str, target: &Url) -> Option<(u8, u8, usize, usize)> {
     let entry = parse_normalized_url(entry_raw_url)?;
-    let entry_host = entry.host_str()?;
-    let target_host = target.host_str()?;
-    if entry_host != target_host {
+    let entry_host = normalized_host(&entry)?;
+    let target_host = normalized_host(target)?;
+
+    let is_exact_host = entry_host == target_host;
+    let is_subdomain = !is_exact_host
+        && target_host
+            .strip_suffix(entry_host.as_str())
+            .is_some_and(|prefix| prefix.ends_with('.'));
+
+    if !is_exact_host && !is_subdomain {
         return None;
     }
 
@@ -238,30 +263,35 @@ fn match_score(entry_raw_url: &str, target: &Url) -> Option<(u8, u8, usize, usiz
     let entry_path = normalized_path(&entry);
     let target_path = normalized_path(target);
 
-    // Tier 4: exact normalized URL match (including scheme, port, path, and query)
-    if same_scheme == 1
-        && entry.port_or_known_default() == target.port_or_known_default()
-        && entry_path == target_path
-        && entry.query() == target.query()
-    {
-        return Some((4, same_scheme, entry_path.len(), entry.as_str().len()));
+    if is_exact_host {
+        // Tier 5: exact normalized URL match (including scheme, port, host, path, and query)
+        if same_scheme == 1
+            && entry.port_or_known_default() == target.port_or_known_default()
+            && entry_path == target_path
+            && entry.query() == target.query()
+        {
+            return Some((5, same_scheme, entry_path.len(), entry_host.len()));
+        }
+
+        // Tier 4: same host + non-empty path prefix match (segment-boundary safe)
+        if !entry_path.is_empty()
+            && (target_path == entry_path || target_path.starts_with(&format!("{entry_path}/")))
+            && (entry.query().is_none() || entry.query() == target.query())
+        {
+            return Some((4, same_scheme, entry_path.len(), entry_host.len()));
+        }
+
+        // Tier 3: same host with root path and no query
+        if entry_path.is_empty() && entry.query().is_none() {
+            return Some((3, same_scheme, entry_host.len(), 0));
+        }
+
+        // Tier 2: exact host fallback
+        return Some((2, same_scheme, entry_host.len(), 0));
     }
 
-    // Tier 3: same host + non-empty path prefix match (segment-boundary safe)
-    if !entry_path.is_empty()
-        && (target_path == entry_path || target_path.starts_with(&format!("{entry_path}/")))
-        && (entry.query().is_none() || entry.query() == target.query())
-    {
-        return Some((3, same_scheme, entry_path.len(), entry.as_str().len()));
-    }
-
-    // Tier 2: same host with root path and no query
-    if entry_path.is_empty() && entry.query().is_none() {
-        return Some((2, same_scheme, entry_host.len(), entry.as_str().len()));
-    }
-
-    // Tier 1: host equality fallback
-    Some((1, same_scheme, entry_host.len(), entry.as_str().len()))
+    // Tier 1: subdomain match (strict .{host} boundary)
+    Some((1, same_scheme, entry_host.len(), 0))
 }
 
 #[cfg(windows)]
@@ -534,5 +564,93 @@ mod tests {
             "host-only"
         );
         assert!(store.find_for_url("https://unrelated.org/channels").is_none());
+    }
+
+    #[test]
+    fn find_matching_credential_rejects_empty_and_non_http_urls() {
+        let entries = vec![
+            CredentialEntry {
+                id: "empty".to_string(),
+                name: "Blank".to_string(),
+                url: "".to_string(),
+                username: "u1".to_string(),
+                password: "p1".to_string(),
+            },
+            CredentialEntry {
+                id: "whitespace".to_string(),
+                name: "Spaces".to_string(),
+                url: "   ".to_string(),
+                username: "u2".to_string(),
+                password: "p2".to_string(),
+            },
+            CredentialEntry {
+                id: "ftp".to_string(),
+                name: "FTP".to_string(),
+                url: "ftp://example.com/file".to_string(),
+                username: "u3".to_string(),
+                password: "p3".to_string(),
+            },
+            CredentialEntry {
+                id: "file".to_string(),
+                name: "File".to_string(),
+                url: "file:///C:/videos/test.mp4".to_string(),
+                username: "u4".to_string(),
+                password: "p4".to_string(),
+            },
+        ];
+
+        assert!(find_matching_credential(&entries, "https://example.com/watch").is_none());
+        assert!(find_matching_credential(&entries, "ftp://example.com/file").is_none());
+        assert!(find_matching_credential(&entries, "").is_none());
+    }
+
+    #[test]
+    fn find_matching_credential_handles_www_subdomain_boundary_and_ties() {
+        let entries = vec![
+            CredentialEntry {
+                id: "first-example".to_string(),
+                name: "First Example".to_string(),
+                url: "https://example.com".to_string(),
+                username: "u1".to_string(),
+                password: "p1".to_string(),
+            },
+            CredentialEntry {
+                id: "second-example".to_string(),
+                name: "Second Example".to_string(),
+                url: "https://www.example.com".to_string(),
+                username: "u2".to_string(),
+                password: "p2".to_string(),
+            },
+            CredentialEntry {
+                id: "vimeo".to_string(),
+                name: "Vimeo".to_string(),
+                url: "vimeo.com".to_string(),
+                username: "v_user".to_string(),
+                password: "v_pass".to_string(),
+            },
+        ];
+
+        // www. is stripped and ties keep first entry
+        assert_eq!(
+            find_matching_credential(&entries, "https://www.example.com/watch")
+                .unwrap()
+                .id,
+            "first-example"
+        );
+        // Subdomain matches strict .{host} boundary
+        assert_eq!(
+            find_matching_credential(&entries, "https://sub.example.com/v")
+                .unwrap()
+                .id,
+            "first-example"
+        );
+        assert_eq!(
+            find_matching_credential(&entries, "https://www.vimeo.com/123")
+                .unwrap()
+                .id,
+            "vimeo"
+        );
+        // Must NEVER match notexample.com against example.com
+        assert!(find_matching_credential(&entries, "https://notexample.com/v").is_none());
     }
 }

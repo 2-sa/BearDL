@@ -152,8 +152,12 @@ internal static class RobustnessChecks
             }
             throw new NotSupportedException(method.Name);
         });
+        var keyring = Proxy.Create<IKeyringService>((method, _) =>
+            method.Name == "GetAllCredentialAsync"
+                ? Task.FromResult<IReadOnlyList<Credential>>(Array.Empty<Credential>())
+                : throw new NotSupportedException(method.Name));
         var thumbnails = Proxy.Create<IThumbnailService>((_, _) => null);
-        var discovery = new DiscoveryService(NullLogger<DiscoveryService>.Instance, config, thumbnails, translator, executable);
+        var discovery = new DiscoveryService(NullLogger<DiscoveryService>.Instance, config, keyring, thumbnails, translator, executable);
         await File.WriteAllLinesAsync(batch, new[] { "https://example.com/invalid", "https://example.com/valid", "https://example.com/null" });
         var result = await discovery.GetForBatchFileAsync(batch);
         Require(result.Media.Count == 1 && result.FailedUrls.Count == 2, "Batch preserves valid entries and reports failures");

@@ -4,6 +4,9 @@ on:
       release_version:
         type: string
         default: '2026.5.0'
+      x64_only:
+        type: boolean
+        default: false
   pull_request:
     branches: [ "main" ]
     types: [ "review_requested", "ready_for_review" ]
@@ -20,7 +23,7 @@ env:
 jobs:
   winui-windows:
     name: "WinUI on Windows"
-    if: ${{ github.event.pull_request.user.login != 'weblate' }}
+    if: ${{ github.event.pull_request.user.login != 'weblate' && (!inputs.x64_only || matrix.variant.arch == 'x64') }}
     strategy:
       fail-fast: false
       matrix:

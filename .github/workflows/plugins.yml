@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ inputs.windows_only && fromJSON('["windows-2025-vs2026","windows-11-arm"]') || fromJSON('["ubuntu-latest","ubuntu-24.04-arm","windows-2025-vs2026","windows-11-arm","macos-15","macos-15-intel"]') }}
+        runner: ${{ inputs.windows_only && fromJSON('["windows-2025-vs2026"]') || fromJSON('["ubuntu-latest","ubuntu-24.04-arm","windows-2025-vs2026","windows-11-arm","macos-15","macos-15-intel"]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025-vs2026, windows-11-arm]
+        runner: ${{ inputs.windows_only && fromJSON('["windows-2025-vs2026"]') || fromJSON('["windows-2025-vs2026","windows-11-arm"]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6

@@ -37,6 +37,7 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with:
       release_version: ${{ needs.version.outputs.version }}
+      x64_only: ${{ inputs.windows_only }}
 
   macos:
     if: ${{ !inputs.windows_only }}
@@ -69,13 +70,16 @@ jobs:
           set -euo pipefail
           mkdir release
           find artifacts -type f \( -name 'BearDLSetup-*.exe' -o -name 'BearDL-macOS-*.zip' -o -name 'BearDL-macOS-*.dmg' -o -name 'BearDL-linux-*.flatpak' \) -exec cp {} release/ \;
-          for arch in x64 arm64; do
+          if [ "$WINDOWS_ONLY" = "true" ]; then
+            arches="x64"
+            required_files="BearDLSetup-x64.exe BearDLPortable-x64.zip"
+          else
+            arches="x64 arm64"
+            required_files="BearDLSetup-x64.exe BearDLSetup-arm64.exe BearDLPortable-x64.zip BearDLPortable-arm64.zip BearDL-macOS-arm64.zip BearDL-macOS-arm64.dmg BearDL-linux-x86_64.flatpak BearDL-linux-aarch64.flatpak"
+          fi
+          for arch in $arches; do
             (cd "artifacts/BearDLPortable-$arch" && zip -qr "../../release/BearDLPortable-$arch.zip" .)
           done
-          required_files="BearDLSetup-x64.exe BearDLSetup-arm64.exe BearDLPortable-x64.zip BearDLPortable-arm64.zip"
-          if [ "$WINDOWS_ONLY" != "true" ]; then
-            required_files="$required_files BearDL-macOS-arm64.zip BearDL-macOS-arm64.dmg BearDL-linux-x86_64.flatpak BearDL-linux-aarch64.flatpak"
-          fi
           for file in $required_files; do
             test -s "release/$file"
           done
@@ -90,9 +94,9 @@ jobs:
           set -euo pipefail
           if [ "$WINDOWS_ONLY" = "true" ]; then
             cat > notes.md <<'EOF'
-          BearDL Windows update release.
+          BearDL Windows (x64) update release.
 
-          - Windows: x64/ARM64 installers and portable ZIPs.
+          - Windows: x64 installer and portable ZIP.
           - Classic layout is now the default, with updated BearDL app logo and WinUI performance optimizations.
           - SHA256SUMS.txt contains checksums for all packages.
           EOF

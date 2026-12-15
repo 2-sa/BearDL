@@ -23,8 +23,8 @@ use tokio::process::Command;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 
 pub const MAX_LOG_BYTES: usize = 64 * 1024;
-const PROGRESS_THROTTLE: Duration = Duration::from_millis(100);
-const LOG_EVENT_THROTTLE: Duration = Duration::from_millis(100);
+const PROGRESS_THROTTLE: Duration = Duration::from_millis(200);
+const LOG_EVENT_THROTTLE: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Default)]
 pub struct BoundedLog {

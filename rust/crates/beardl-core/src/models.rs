@@ -18,8 +18,8 @@ pub enum ThemeMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum LayoutMode {
-    #[default]
     Modern,
+    #[default]
     Classic,
 }
 
@@ -609,7 +609,7 @@ impl Default for AppSettings {
         Self {
             language: Language::Arabic,
             theme: ThemeMode::System,
-            layout_mode: LayoutMode::Modern,
+            layout_mode: LayoutMode::Classic,
             prevent_suspend: false,
             allow_preview_updates: false,
             history_length: HistoryLength::OneWeek,

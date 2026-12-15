@@ -260,7 +260,6 @@ impl SettingsViewState {
             caret_visible: true,
         };
         state.sync_from_settings(settings);
-        state.recheck_tools();
         state
     }
 
@@ -496,7 +495,7 @@ fn render_stacked_card_with_icon(
 
 #[allow(clippy::too_many_arguments)]
 fn render_text_input(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     field: SettingsField,
     value: &str,
     placeholder: &'static str,
@@ -720,6 +719,89 @@ fn render_settings_tab_item(
         )
 }
 
+#[allow(clippy::too_many_arguments)]
+fn combo_card<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    icon: &'static str,
+    title: &'static str,
+    subtitle: Option<&str>,
+    options: &[(T, &'static str)],
+    current: T,
+    min_w: f32,
+    app: &BearDlApp,
+    is_rtl: bool,
+    viewport: gpui::Size<gpui::Pixels>,
+    palette: &ThemePalette,
+    cx: &mut Context<BearDlApp>,
+    on_select: impl Fn(&mut BearDlApp, T, &mut Context<BearDlApp>) + Copy + 'static,
+) -> gpui::Div {
+    let idx = options.iter().position(|(v, _)| *v == current).unwrap_or(0);
+    let selected: SharedString = options[idx].1.into();
+    let items: Vec<widgets::ComboItem> = options
+        .iter()
+        .map(|&(val, lbl)| {
+            widgets::ComboItem::new(
+                lbl,
+                cx.listener(move |this, _, _, cx| {
+                    on_select(this, val, cx);
+                    this.close_dropdown(cx);
+                }),
+            )
+        })
+        .collect();
+    widgets::settings_card_with_icon(
+        Some(icon),
+        title,
+        subtitle,
+        is_rtl,
+        palette,
+        widgets::combo_box(
+            id,
+            selected,
+            items,
+            Some(idx),
+            app.open_dropdown == Some(id),
+            is_rtl,
+            true,
+            min_w,
+            viewport,
+            palette,
+            cx.listener(move |this, _, _, cx| this.toggle_dropdown(id, cx)),
+            cx.listener(|this, _, _, cx| this.close_dropdown(cx)),
+        ),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn toggle_card(
+    id: &'static str,
+    icon: &'static str,
+    title: &'static str,
+    subtitle: Option<&str>,
+    value: bool,
+    enabled: bool,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    cx: &mut Context<BearDlApp>,
+    mutate: impl Fn(&mut AppSettings) + 'static,
+) -> gpui::Div {
+    widgets::settings_toggle_card_with_icon(
+        id,
+        Some(icon),
+        title,
+        subtitle,
+        value,
+        is_rtl,
+        enabled,
+        palette,
+        cx.listener(move |this, _, _, cx| {
+            let mut next = this.settings_view.to_settings();
+            mutate(&mut next);
+            this.update_app_settings(next, cx);
+        }),
+    )
+}
+
 fn render_ui_tab(
     app: &BearDlApp,
     is_rtl: bool,
@@ -730,82 +812,9 @@ fn render_ui_tab(
 ) -> impl IntoElement {
     let state = &app.settings_view;
     let viewport = window.viewport_size();
-    let lang = if is_rtl {
-        Language::Arabic
-    } else {
-        Language::English
-    };
+    let lang = if is_rtl { Language::Arabic } else { Language::English };
 
-    let theme_variants = [
-        (ThemeMode::System, strings.theme_system),
-        (ThemeMode::Light, strings.theme_light),
-        (ThemeMode::Dark, strings.theme_dark),
-    ];
-    let theme_idx = theme_variants
-        .iter()
-        .position(|(m, _)| *m == state.theme)
-        .unwrap_or(0);
-    let theme_selected_label: SharedString = theme_variants[theme_idx].1.into();
-    let theme_items: Vec<widgets::ComboItem> = theme_variants
-        .into_iter()
-        .map(|(mode, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    this.set_theme(mode, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
-    let layout_variants = [
-        (LayoutMode::Modern, strings.layout_modern),
-        (LayoutMode::Classic, strings.layout_classic),
-    ];
-    let layout_idx = layout_variants
-        .iter()
-        .position(|(m, _)| *m == state.draft.layout_mode)
-        .unwrap_or(0);
-    let layout_selected_label: SharedString = layout_variants[layout_idx].1.into();
-    let layout_items: Vec<widgets::ComboItem> = layout_variants
-        .into_iter()
-        .map(|(mode, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.layout_mode = mode;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
-    let lang_variants = [
-        (Language::Arabic, "العربية"),
-        (Language::English, "English"),
-    ];
-    let lang_idx = lang_variants
-        .iter()
-        .position(|(l, _)| *l == state.language)
-        .unwrap_or(0);
-    let lang_selected_label: SharedString = lang_variants[lang_idx].1.into();
-    let lang_items: Vec<widgets::ComboItem> = lang_variants
-        .into_iter()
-        .map(|(lang_val, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    this.set_language(lang_val, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
-    let history_variants = [
+    let history_opts: Vec<(HistoryLength, &'static str)> = [
         HistoryLength::Never,
         HistoryLength::OneDay,
         HistoryLength::OneWeek,
@@ -814,162 +823,114 @@ fn render_ui_tab(
         HistoryLength::SixMonths,
         HistoryLength::OneYear,
         HistoryLength::Forever,
-    ];
-    let history_idx = history_variants
-        .iter()
-        .position(|h| *h == state.draft.history_length)
-        .unwrap_or(0);
-    let history_selected_label: SharedString =
-        history_length_label(history_variants[history_idx], lang).into();
-    let history_items: Vec<widgets::ComboItem> = history_variants
-        .into_iter()
-        .map(|hl| {
-            widgets::ComboItem::new(
-                history_length_label(hl, lang),
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.history_length = hl;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
+    ]
+    .into_iter()
+    .map(|h| (h, history_length_label(h, lang)))
+    .collect();
 
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap_2()
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::COLOR_PALETTE),
+        .child(combo_card(
+            "settings-theme",
+            widgets::icons::COLOR_PALETTE,
             strings.theme_label,
             None,
+            &[
+                (ThemeMode::System, strings.theme_system),
+                (ThemeMode::Light, strings.theme_light),
+                (ThemeMode::Dark, strings.theme_dark),
+            ],
+            state.theme,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-theme",
-                theme_selected_label,
-                theme_items,
-                Some(theme_idx),
-                app.open_dropdown == Some("settings-theme"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-theme", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, mode, cx| this.set_theme(mode, cx),
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::MORE),
+        .child(combo_card(
+            "settings-layout",
+            widgets::icons::MORE,
             strings.layout_mode_label,
             None,
+            &[
+                (LayoutMode::Modern, strings.layout_modern),
+                (LayoutMode::Classic, strings.layout_classic),
+            ],
+            state.draft.layout_mode,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-layout",
-                layout_selected_label,
-                layout_items,
-                Some(layout_idx),
-                app.open_dropdown == Some("settings-layout"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-layout", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, mode, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.layout_mode = mode;
+                this.update_app_settings(next, cx);
+            },
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::GLOBE),
+        .child(combo_card(
+            "settings-language",
+            widgets::icons::GLOBE,
             strings.interface_language,
             None,
+            &[(Language::Arabic, "العربية"), (Language::English, "English")],
+            state.language,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-language",
-                lang_selected_label,
-                lang_items,
-                Some(lang_idx),
-                app.open_dropdown == Some("settings-language"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-language", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, l, cx| this.set_language(l, cx),
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-prevent-suspend",
-            Some(widgets::icons::SHIELD),
+            widgets::icons::SHIELD,
             strings.prevent_suspend,
             Some(strings.prevent_suspend_desc),
             state.draft.prevent_suspend,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.prevent_suspend = !next.prevent_suspend;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.prevent_suspend = !s.prevent_suspend,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-preview-updates",
-            Some(widgets::icons::REFRESH),
+            widgets::icons::REFRESH,
             strings.allow_preview_updates,
             Some(strings.allow_preview_updates_desc),
             state.draft.allow_preview_updates,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.allow_preview_updates = !next.allow_preview_updates;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.allow_preview_updates = !s.allow_preview_updates,
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::HISTORY),
+        .child(combo_card(
+            "settings-history-length",
+            widgets::icons::HISTORY,
             strings.history_length_label,
             None,
+            &history_opts,
+            state.draft.history_length,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-history-length",
-                history_selected_label,
-                history_items,
-                Some(history_idx),
-                app.open_dropdown == Some("settings-history-length"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-history-length", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, hl, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.history_length = hl;
+                this.update_app_settings(next, cx);
+            },
         ))
 }
 
@@ -984,116 +945,6 @@ fn render_downloads_tab(
     let state = &app.settings_view;
     let viewport = window.viewport_size();
 
-    let vcodec_options = [
-        (VideoCodec::Any, strings.codec_any),
-        (VideoCodec::Vp9, "VP9"),
-        (VideoCodec::Av01, "AV01"),
-        (VideoCodec::H264, "H264"),
-        (VideoCodec::H265, "H265"),
-    ];
-    let vcodec_idx = vcodec_options
-        .iter()
-        .position(|(c, _)| *c == state.draft.preferred_video_codec)
-        .unwrap_or(0);
-    let vcodec_selected: SharedString = vcodec_options[vcodec_idx].1.into();
-    let vcodec_items: Vec<widgets::ComboItem> = vcodec_options
-        .into_iter()
-        .map(|(codec, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.preferred_video_codec = codec;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
-    let acodec_options = [
-        (AudioCodec::Any, strings.codec_any),
-        (AudioCodec::Flac, "FLAC"),
-        (AudioCodec::Wav, "WAV"),
-        (AudioCodec::Opus, "OPUS"),
-        (AudioCodec::Aac, "AAC"),
-        (AudioCodec::Mp4a, "MP4A"),
-        (AudioCodec::Mp3, "MP3"),
-        (AudioCodec::Vorbis, "Vorbis"),
-    ];
-    let acodec_idx = acodec_options
-        .iter()
-        .position(|(c, _)| *c == state.draft.preferred_audio_codec)
-        .unwrap_or(0);
-    let acodec_selected: SharedString = acodec_options[acodec_idx].1.into();
-    let acodec_items: Vec<widgets::ComboItem> = acodec_options
-        .into_iter()
-        .map(|(codec, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.preferred_audio_codec = codec;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
-    let sub_options = [
-        (SubtitleFormat::Any, strings.codec_any),
-        (SubtitleFormat::Vtt, "VTT"),
-        (SubtitleFormat::Srt, "SRT"),
-        (SubtitleFormat::Ass, "ASS"),
-        (SubtitleFormat::Lrc, "LRC"),
-    ];
-    let sub_idx = sub_options
-        .iter()
-        .position(|(c, _)| *c == state.draft.preferred_subtitle_format)
-        .unwrap_or(0);
-    let sub_selected: SharedString = sub_options[sub_idx].1.into();
-    let sub_items: Vec<widgets::ComboItem> = sub_options
-        .into_iter()
-        .map(|(fmt, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.preferred_subtitle_format = fmt;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
-    let fps_options = [
-        (FrameRate::Any, strings.codec_any),
-        (FrameRate::Fps24, "24fps"),
-        (FrameRate::Fps30, "30fps"),
-        (FrameRate::Fps60, "60fps"),
-    ];
-    let fps_idx = fps_options
-        .iter()
-        .position(|(c, _)| *c == state.draft.preferred_frame_rate)
-        .unwrap_or(0);
-    let fps_selected: SharedString = fps_options[fps_idx].1.into();
-    let fps_items: Vec<widgets::ComboItem> = fps_options
-        .into_iter()
-        .map(|(fps, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.preferred_frame_rate = fps;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
     div()
         .w_full()
         .flex()
@@ -1105,87 +956,71 @@ fn render_downloads_tab(
             &palette,
             strings.default_download_folder,
             None,
-            rtl::row_dir(
-                is_rtl,
-                div().w_full().flex().items_center().gap_2(),
-            )
-            .child(render_text_input(
-                "settings-download-dir-input",
-                SettingsField::DownloadDir,
-                &state.download_dir_input,
-                strings.download_folder_placeholder,
-                &state.download_dir_focus,
-                true,
-                true,
-                state.caret_visible,
-                is_rtl,
-                &palette,
-                window,
-                cx,
-            ))
-            .child(widgets::secondary_button(
-                "settings-browse-folder-btn",
-                strings.browse_label,
-                &palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.pick_folder_for_settings(cx);
-                }),
-            ))
-            .child(widgets::secondary_button(
-                "settings-open-folder-btn",
-                strings.action_open_folder,
-                &palette,
-                true,
-                cx.listener(|this, _, _, _| {
-                    this.open_settings_download_folder();
-                }),
-            )),
+            rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
+                .child(render_text_input(
+                    "settings-download-dir-input",
+                    SettingsField::DownloadDir,
+                    &state.download_dir_input,
+                    strings.download_folder_placeholder,
+                    &state.download_dir_focus,
+                    true,
+                    true,
+                    state.caret_visible,
+                    is_rtl,
+                    &palette,
+                    window,
+                    cx,
+                ))
+                .child(widgets::secondary_button(
+                    "settings-browse-folder-btn",
+                    strings.browse_label,
+                    &palette,
+                    true,
+                    cx.listener(|this, _, _, cx| this.pick_folder_for_settings(cx)),
+                ))
+                .child(widgets::secondary_button(
+                    "settings-open-folder-btn",
+                    strings.action_open_folder,
+                    &palette,
+                    true,
+                    cx.listener(|this, _, _, _| this.open_settings_download_folder()),
+                )),
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-fast-download",
-            Some(widgets::icons::SPEED),
+            widgets::icons::SPEED,
             strings.fast_download_label,
             Some(strings.fast_download_desc),
             state.draft.fast_download,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.fast_download = !next.fast_download;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.fast_download = !s.fast_download,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-warn-duplicate",
-            Some(widgets::icons::WARNING),
+            widgets::icons::WARNING,
             strings.warn_duplicate_label,
             Some(strings.warn_duplicate_desc),
             state.draft.warn_before_duplicate_download,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.warn_before_duplicate_download = !next.warn_before_duplicate_download;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.warn_before_duplicate_download = !s.warn_before_duplicate_download,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-auto-use-keyring",
-            Some(widgets::icons::KEY),
+            widgets::icons::KEY,
             strings.auto_use_keyring_label,
             Some(strings.auto_use_keyring_desc),
             state.draft.auto_use_keyring_credentials,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.auto_use_keyring_credentials = !next.auto_use_keyring_credentials;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.auto_use_keyring_credentials = !s.auto_use_keyring_credentials,
         ))
         .child(widgets::settings_card_with_icon(
             Some(widgets::icons::DOWNLOAD),
@@ -1211,181 +1046,218 @@ fn render_downloads_tab(
                 }),
             ),
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-overwrite-existing",
-            Some(widgets::icons::DOCUMENT),
+            widgets::icons::DOCUMENT,
             strings.overwrite_existing_label,
             None,
             state.draft.overwrite_existing_files,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.overwrite_existing_files = !next.overwrite_existing_files;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.overwrite_existing_files = !s.overwrite_existing_files,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-limit-characters",
-            Some(widgets::icons::TAG),
+            widgets::icons::TAG,
             strings.limit_characters_label,
             Some(strings.limit_characters_desc),
             state.draft.limit_characters,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.limit_characters = !next.limit_characters;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.limit_characters = !s.limit_characters,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-include-media-id",
-            Some(widgets::icons::LINK),
+            widgets::icons::LINK,
             strings.include_media_id_label,
             None,
             state.draft.include_media_id_in_title,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.include_media_id_in_title = !next.include_media_id_in_title;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.include_media_id_in_title = !s.include_media_id_in_title,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-include-auto-subs",
-            Some(widgets::icons::CAPTION),
+            widgets::icons::CAPTION,
             strings.include_auto_subtitles_label,
             None,
             state.draft.include_auto_generated_subtitles,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.include_auto_generated_subtitles = !next.include_auto_generated_subtitles;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.include_auto_generated_subtitles = !s.include_auto_generated_subtitles,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-include-super-res",
-            Some(widgets::icons::IMAGE),
+            widgets::icons::IMAGE,
             strings.include_super_resolutions_label,
             None,
             state.draft.include_super_resolutions,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.include_super_resolutions = !next.include_super_resolutions;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.include_super_resolutions = !s.include_super_resolutions,
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::VIDEO),
+        .child(combo_card(
+            "settings-vcodec",
+            widgets::icons::VIDEO,
             strings.preferred_video_codec_label,
             None,
+            &[
+                (VideoCodec::Any, strings.codec_any),
+                (VideoCodec::Vp9, "VP9"),
+                (VideoCodec::Av01, "AV01"),
+                (VideoCodec::H264, "H264"),
+                (VideoCodec::H265, "H265"),
+            ],
+            state.draft.preferred_video_codec,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-vcodec",
-                vcodec_selected,
-                vcodec_items,
-                Some(vcodec_idx),
-                app.open_dropdown == Some("settings-vcodec"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-vcodec", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, c, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.preferred_video_codec = c;
+                this.update_app_settings(next, cx);
+            },
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::AUDIO),
+        .child(combo_card(
+            "settings-acodec",
+            widgets::icons::AUDIO,
             strings.preferred_audio_codec_label,
             None,
+            &[
+                (AudioCodec::Any, strings.codec_any),
+                (AudioCodec::Flac, "FLAC"),
+                (AudioCodec::Wav, "WAV"),
+                (AudioCodec::Opus, "OPUS"),
+                (AudioCodec::Aac, "AAC"),
+                (AudioCodec::Mp4a, "MP4A"),
+                (AudioCodec::Mp3, "MP3"),
+                (AudioCodec::Vorbis, "Vorbis"),
+            ],
+            state.draft.preferred_audio_codec,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-acodec",
-                acodec_selected,
-                acodec_items,
-                Some(acodec_idx),
-                app.open_dropdown == Some("settings-acodec"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-acodec", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, c, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.preferred_audio_codec = c;
+                this.update_app_settings(next, cx);
+            },
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::CAPTION),
+        .child(combo_card(
+            "settings-subfmt",
+            widgets::icons::CAPTION,
             strings.preferred_subtitle_format_label,
             None,
+            &[
+                (SubtitleFormat::Any, strings.codec_any),
+                (SubtitleFormat::Vtt, "VTT"),
+                (SubtitleFormat::Srt, "SRT"),
+                (SubtitleFormat::Ass, "ASS"),
+                (SubtitleFormat::Lrc, "LRC"),
+            ],
+            state.draft.preferred_subtitle_format,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-subfmt",
-                sub_selected,
-                sub_items,
-                Some(sub_idx),
-                app.open_dropdown == Some("settings-subfmt"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-subfmt", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, f, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.preferred_subtitle_format = f;
+                this.update_app_settings(next, cx);
+            },
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::SPEED),
+        .child(combo_card(
+            "settings-fps",
+            widgets::icons::SPEED,
             strings.preferred_frame_rate_label,
             None,
+            &[
+                (FrameRate::Any, strings.codec_any),
+                (FrameRate::Fps24, "24fps"),
+                (FrameRate::Fps30, "30fps"),
+                (FrameRate::Fps60, "60fps"),
+            ],
+            state.draft.preferred_frame_rate,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-fps",
-                fps_selected,
-                fps_items,
-                Some(fps_idx),
-                app.open_dropdown == Some("settings-fps"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-fps", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, fps, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.preferred_frame_rate = fps;
+                this.update_app_settings(next, cx);
+            },
         ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn labeled_input_block(
+    id: &'static str,
+    label: &'static str,
+    field: SettingsField,
+    value: &str,
+    placeholder: &'static str,
+    focus_handle: &FocusHandle,
+    is_ltr_content: bool,
+    small_label: bool,
+    caret_visible: bool,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    window: &Window,
+    cx: &mut Context<BearDlApp>,
+) -> gpui::Div {
+    let label_el = if small_label {
+        div().w_full().text_xs().text_color(palette.muted)
+    } else {
+        div()
+            .w_full()
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(palette.text)
+    };
+    rtl::align_start(
+        is_rtl,
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(if small_label { px(4.) } else { px(6.) }),
+    )
+    .child(rtl::text_dir(is_rtl, label_el).child(label))
+    .child(div().w_full().child(render_text_input(
+        id,
+        field,
+        value,
+        placeholder,
+        focus_handle,
+        is_ltr_content,
+        true,
+        caret_visible,
+        is_rtl,
+        palette,
+        window,
+        cx,
+    )))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1393,6 +1265,7 @@ fn render_tool_path_card(
     id_prefix: &'static str,
     label: &'static str,
     field: SettingsField,
+    target: SettingsFileTarget,
     value: &str,
     placeholder: &'static str,
     focus_handle: &FocusHandle,
@@ -1403,73 +1276,12 @@ fn render_tool_path_card(
     strings: &'static Strings,
     window: &Window,
     cx: &mut Context<BearDlApp>,
-    on_browse: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-    on_clear: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    clear_setting: fn(&mut AppSettings),
 ) -> impl IntoElement {
     let input_id: SharedString = format!("{id_prefix}-input").into();
     let browse_id: SharedString = format!("{id_prefix}-browse").into();
     let clear_id: SharedString = format!("{id_prefix}-clear").into();
-    let is_focused = focus_handle.is_focused(window);
     let has_value = !value.trim().is_empty();
-
-    let input_box = div()
-        .id(input_id)
-        .track_focus(focus_handle)
-        .flex_1()
-        .min_w(px(0.))
-        .min_h(px(34.))
-        .px_3()
-        .py_1p5()
-        .rounded(px(8.))
-        .bg(palette.input_bg)
-        .border_1()
-        .border_color(if is_focused {
-            palette.accent
-        } else {
-            palette.border
-        })
-        .flex()
-        .items_center()
-        .cursor(CursorStyle::IBeam)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                window.focus(this.settings_view.focus_handle_for(field));
-                cx.notify();
-            }),
-        )
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            let ks = &event.keystroke;
-            let is_paste = ((ks.modifiers.control && !ks.modifiers.alt) || ks.modifiers.platform)
-                && ks.key.eq_ignore_ascii_case("v");
-            let pasted = if is_paste {
-                cx.read_from_clipboard().and_then(|item| item.text())
-            } else {
-                None
-            };
-            let target = this.settings_view.field_mut(field);
-            match apply_text_keystroke(target, ks, pasted.as_deref(), true) {
-                TextKeyAction::Changed | TextKeyAction::Cleared => {
-                    cx.stop_propagation();
-                    this.settings_view.status_message = None;
-                    cx.notify();
-                }
-                TextKeyAction::Submit => {
-                    cx.stop_propagation();
-                    this.save_settings_form(cx);
-                }
-                TextKeyAction::Ignored => {}
-            }
-        }))
-        .child(widgets::text_input_content(
-            value,
-            placeholder,
-            is_focused,
-            caret_visible,
-            true,
-            is_rtl,
-            palette,
-        ));
 
     rtl::align_start(
         is_rtl,
@@ -1509,20 +1321,38 @@ fn render_tool_path_card(
     )
     .child(
         rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
-            .child(input_box)
+            .child(render_text_input(
+                input_id,
+                field,
+                value,
+                placeholder,
+                focus_handle,
+                true,
+                true,
+                caret_visible,
+                is_rtl,
+                palette,
+                window,
+                cx,
+            ))
             .child(widgets::secondary_button(
                 browse_id,
                 strings.browse_label,
                 palette,
                 true,
-                on_browse,
+                cx.listener(move |this, _, _, cx| this.pick_file_for_settings(target, cx)),
             ))
             .child(widgets::secondary_button(
                 clear_id,
                 strings.action_clear,
                 palette,
                 has_value,
-                on_clear,
+                cx.listener(move |this, _, _, cx| {
+                    this.settings_view.field_mut(field).clear();
+                    let mut next = this.settings_view.to_settings();
+                    clear_setting(&mut next);
+                    this.update_app_settings(next, cx);
+                }),
             )),
     )
 }
@@ -1543,37 +1373,6 @@ fn render_downloader_tab(
     let aria_conns = state.draft.aria_max_connections_per_server.clamp(1, 16);
     let aria_split = state.draft.aria_min_split_size_mib.clamp(1, 1024);
 
-    let browser_options = [
-        (Browser::None, strings.browser_none),
-        (Browser::Chrome, "Chrome"),
-        (Browser::Edge, "Edge"),
-        (Browser::Firefox, "Firefox"),
-        (Browser::Brave, "Brave"),
-        (Browser::Chromium, "Chromium"),
-        (Browser::Opera, "Opera"),
-        (Browser::Vivaldi, "Vivaldi"),
-        (Browser::Whale, "Whale"),
-    ];
-    let browser_idx = browser_options
-        .iter()
-        .position(|(b, _)| *b == state.draft.cookies_browser)
-        .unwrap_or(0);
-    let browser_selected: SharedString = browser_options[browser_idx].1.into();
-    let browser_items: Vec<widgets::ComboItem> = browser_options
-        .into_iter()
-        .map(|(browser, lbl)| {
-            widgets::ComboItem::new(
-                lbl,
-                cx.listener(move |this, _, _, cx| {
-                    let mut next = this.settings_view.to_settings();
-                    next.cookies_browser = browser;
-                    this.update_app_settings(next, cx);
-                    this.close_dropdown(cx);
-                }),
-            )
-        })
-        .collect();
-
     let speed_control = rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
         .child(widgets::secondary_button(
             "settings-speed-dec",
@@ -1586,22 +1385,20 @@ fn render_downloader_tab(
                 this.update_app_settings(next, cx);
             }),
         ))
-        .child(
-            div().w(px(96.)).child(render_text_input(
-                "settings-speed-limit-input",
-                SettingsField::SpeedLimitKib,
-                &state.speed_limit_input,
-                "1024",
-                &state.speed_limit_focus,
-                true,
-                speed_enabled,
-                state.caret_visible,
-                is_rtl,
-                &palette,
-                window,
-                cx,
-            )),
-        )
+        .child(div().w(px(96.)).child(render_text_input(
+            "settings-speed-limit-input",
+            SettingsField::SpeedLimitKib,
+            &state.speed_limit_input,
+            "1024",
+            &state.speed_limit_focus,
+            true,
+            speed_enabled,
+            state.caret_visible,
+            is_rtl,
+            &palette,
+            window,
+            cx,
+        )))
         .child(widgets::secondary_button(
             "settings-speed-inc",
             "+",
@@ -1699,67 +1496,44 @@ fn render_downloader_tab(
         .into_any_element(),
     ];
 
-    let advanced_title = strings.settings_advanced_tools_title;
-    let advanced_subtitle = strings.settings_advanced_tools_subtitle;
     let advanced_children = vec![
-        rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1p5())
-            .child(
-                rtl::text_dir(
-                    is_rtl,
-                    div()
-                        .w_full()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.text),
-                )
-                .child(strings.ytdlp_discovery_args_label),
-            )
-            .child(render_text_input(
-                "settings-discovery-args-input",
-                SettingsField::YtdlpDiscoveryArgs,
-                &state.ytdlp_discovery_args_input,
-                "--no-warnings",
-                &state.discovery_args_focus,
-                true,
-                true,
-                state.caret_visible,
-                is_rtl,
-                &palette,
-                window,
-                cx,
-            ))
-            .into_any_element(),
-        rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1p5())
-            .child(
-                rtl::text_dir(
-                    is_rtl,
-                    div()
-                        .w_full()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.text),
-                )
-                .child(strings.ytdlp_download_args_label),
-            )
-            .child(render_text_input(
-                "settings-download-args-input",
-                SettingsField::YtdlpDownloadArgs,
-                &state.ytdlp_download_args_input,
-                "--retries 10",
-                &state.download_args_focus,
-                true,
-                true,
-                state.caret_visible,
-                is_rtl,
-                &palette,
-                window,
-                cx,
-            ))
-            .into_any_element(),
+        labeled_input_block(
+            "settings-discovery-args-input",
+            strings.ytdlp_discovery_args_label,
+            SettingsField::YtdlpDiscoveryArgs,
+            &state.ytdlp_discovery_args_input,
+            "--no-warnings",
+            &state.discovery_args_focus,
+            true,
+            false,
+            state.caret_visible,
+            is_rtl,
+            &palette,
+            window,
+            cx,
+        )
+        .into_any_element(),
+        labeled_input_block(
+            "settings-download-args-input",
+            strings.ytdlp_download_args_label,
+            SettingsField::YtdlpDownloadArgs,
+            &state.ytdlp_download_args_input,
+            "--retries 10",
+            &state.download_args_focus,
+            true,
+            false,
+            state.caret_visible,
+            is_rtl,
+            &palette,
+            window,
+            cx,
+        )
+        .into_any_element(),
         render_tool_path_card(
             "settings-ytdlp-path",
             strings.ytdlp_path_label,
             SettingsField::YtdlpPath,
+            SettingsFileTarget::Ytdlp,
             &state.ytdlp_path_input,
             strings.ytdlp_path_placeholder,
             &state.ytdlp_focus,
@@ -1770,21 +1544,14 @@ fn render_downloader_tab(
             strings,
             window,
             cx,
-            cx.listener(|this, _, _, cx| {
-                this.pick_file_for_settings(SettingsFileTarget::Ytdlp, cx);
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.settings_view.ytdlp_path_input.clear();
-                let mut next = this.settings_view.to_settings();
-                next.ytdlp_path = None;
-                this.update_app_settings(next, cx);
-            }),
+            |s| s.ytdlp_path = None,
         )
         .into_any_element(),
         render_tool_path_card(
             "settings-ffmpeg-path",
             strings.ffmpeg_path_label,
             SettingsField::FfmpegPath,
+            SettingsFileTarget::Ffmpeg,
             &state.ffmpeg_path_input,
             strings.ffmpeg_path_placeholder,
             &state.ffmpeg_focus,
@@ -1795,21 +1562,14 @@ fn render_downloader_tab(
             strings,
             window,
             cx,
-            cx.listener(|this, _, _, cx| {
-                this.pick_file_for_settings(SettingsFileTarget::Ffmpeg, cx);
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.settings_view.ffmpeg_path_input.clear();
-                let mut next = this.settings_view.to_settings();
-                next.ffmpeg_path = None;
-                this.update_app_settings(next, cx);
-            }),
+            |s| s.ffmpeg_path = None,
         )
         .into_any_element(),
         render_tool_path_card(
             "settings-deno-path",
             strings.deno_path_label,
             SettingsField::DenoPath,
+            SettingsFileTarget::Deno,
             &state.deno_path_input,
             "deno",
             &state.deno_focus,
@@ -1820,21 +1580,14 @@ fn render_downloader_tab(
             strings,
             window,
             cx,
-            cx.listener(|this, _, _, cx| {
-                this.pick_file_for_settings(SettingsFileTarget::Deno, cx);
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.settings_view.deno_path_input.clear();
-                let mut next = this.settings_view.to_settings();
-                next.deno_path = None;
-                this.update_app_settings(next, cx);
-            }),
+            |s| s.deno_path = None,
         )
         .into_any_element(),
         render_tool_path_card(
             "settings-aria2c-path",
             strings.aria2c_path_label,
             SettingsField::Aria2cPath,
+            SettingsFileTarget::Aria2c,
             &state.aria2c_path_input,
             "aria2c",
             &state.aria2c_focus,
@@ -1845,15 +1598,7 @@ fn render_downloader_tab(
             strings,
             window,
             cx,
-            cx.listener(|this, _, _, cx| {
-                this.pick_file_for_settings(SettingsFileTarget::Aria2c, cx);
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.settings_view.aria2c_path_input.clear();
-                let mut next = this.settings_view.to_settings();
-                next.aria2c_path = None;
-                this.update_app_settings(next, cx);
-            }),
+            |s| s.aria2c_path = None,
         )
         .into_any_element(),
         rtl::row_dir(is_rtl, div().w_full().flex().items_center())
@@ -1862,9 +1607,7 @@ fn render_downloader_tab(
                 strings.recheck,
                 &palette,
                 true,
-                cx.listener(|this, _, _, cx| {
-                    this.recheck_settings_tools(cx);
-                }),
+                cx.listener(|this, _, _, cx| this.recheck_settings_tools(cx)),
             ))
             .into_any_element(),
     ];
@@ -1874,50 +1617,41 @@ fn render_downloader_tab(
         .flex()
         .flex_col()
         .gap_2()
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-use-part-files",
-            Some(widgets::icons::DOCUMENT),
+            widgets::icons::DOCUMENT,
             strings.use_part_files_label,
             None,
             state.draft.use_part_files,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.use_part_files = !next.use_part_files;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.use_part_files = !s.use_part_files,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-sponsor-block",
-            Some(widgets::icons::SHIELD),
+            widgets::icons::SHIELD,
             strings.sponsor_block_label,
             Some(strings.sponsor_block_desc),
             state.draft.youtube_sponsor_block,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.youtube_sponsor_block = !next.youtube_sponsor_block;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.youtube_sponsor_block = !s.youtube_sponsor_block,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-limit-speed",
-            Some(widgets::icons::SPEED),
+            widgets::icons::SPEED,
             strings.limit_speed_label,
             None,
             speed_enabled,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.limit_speed = !next.limit_speed;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.limit_speed = !s.limit_speed,
         ))
         .child(
             widgets::settings_card_with_icon(
@@ -1951,30 +1685,34 @@ fn render_downloader_tab(
                 cx,
             ),
         ))
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::GLOBE),
+        .child(combo_card(
+            "settings-browser",
+            widgets::icons::GLOBE,
             strings.cookies_browser_label,
             None,
+            &[
+                (Browser::None, strings.browser_none),
+                (Browser::Chrome, "Chrome"),
+                (Browser::Edge, "Edge"),
+                (Browser::Firefox, "Firefox"),
+                (Browser::Brave, "Brave"),
+                (Browser::Chromium, "Chromium"),
+                (Browser::Opera, "Opera"),
+                (Browser::Vivaldi, "Vivaldi"),
+                (Browser::Whale, "Whale"),
+            ],
+            state.draft.cookies_browser,
+            180.0,
+            app,
             is_rtl,
+            viewport,
             &palette,
-            widgets::combo_box(
-                "settings-browser",
-                browser_selected,
-                browser_items,
-                Some(browser_idx),
-                app.open_dropdown == Some("settings-browser"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("settings-browser", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
+            |this, browser, cx| {
+                let mut next = this.settings_view.to_settings();
+                next.cookies_browser = browser;
+                this.update_app_settings(next, cx);
+            },
         ))
         .child(render_stacked_card_with_icon(
             Some(widgets::icons::DOCUMENT),
@@ -2054,8 +1792,8 @@ fn render_downloader_tab(
         .child(widgets::settings_expander_card(
             "downloader-advanced",
             Some(widgets::icons::CODE),
-            advanced_title,
-            Some(advanced_subtitle),
+            strings.settings_advanced_tools_title,
+            Some(strings.settings_advanced_tools_subtitle),
             app.settings_exp_advanced,
             is_rtl,
             &palette,
@@ -2130,20 +1868,17 @@ fn render_converter_tab(
         .flex()
         .flex_col()
         .gap_2()
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-translate-metadata",
-            Some(widgets::icons::GLOBE),
+            widgets::icons::GLOBE,
             strings.translate_metadata_label,
             None,
             state.draft.translate_metadata_and_chapters,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.translate_metadata_and_chapters = !next.translate_metadata_and_chapters;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.translate_metadata_and_chapters = !s.translate_metadata_and_chapters,
         ))
         .child(widgets::settings_expander_card(
             "metadata",
@@ -2209,35 +1944,29 @@ fn render_converter_tab(
             }),
             thumbnail_children,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-embed-chapters",
-            Some(widgets::icons::DOCUMENT),
+            widgets::icons::DOCUMENT,
             strings.embed_chapters_label,
             None,
             state.draft.embed_chapters,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.embed_chapters = !next.embed_chapters;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.embed_chapters = !s.embed_chapters,
         ))
-        .child(widgets::settings_toggle_card_with_icon(
+        .child(toggle_card(
             "settings-embed-subtitles",
-            Some(widgets::icons::CAPTION),
+            widgets::icons::CAPTION,
             strings.embed_subtitles_label,
             None,
             state.draft.embed_subtitles,
-            is_rtl,
             true,
+            is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.embed_subtitles = !next.embed_subtitles;
-                this.update_app_settings(next, cx);
-            }),
+            cx,
+            |s| s.embed_subtitles = !s.embed_subtitles,
         ))
         .child(widgets::settings_card_with_icon(
             Some(widgets::icons::SPEED),
@@ -2315,69 +2044,6 @@ fn render_converter_tab(
         );
 
     if state.pp_form_open {
-        let processors = [
-            (PostProcessor::None, strings.browser_none),
-            (PostProcessor::Merger, "Merger"),
-            (PostProcessor::ModifyChapters, "ModifyChapters"),
-            (PostProcessor::SplitChapters, "SplitChapters"),
-            (PostProcessor::ExtractAudio, "ExtractAudio"),
-            (PostProcessor::VideoRemuxer, "VideoRemuxer"),
-            (PostProcessor::VideoConverter, "VideoConverter"),
-            (PostProcessor::Metadata, "Metadata"),
-            (PostProcessor::EmbedSubtitle, "EmbedSubtitle"),
-            (PostProcessor::EmbedThumbnail, "EmbedThumbnail"),
-            (PostProcessor::SubtitlesConverter, "SubtitlesConverter"),
-            (PostProcessor::ThumbnailsConverter, "ThumbnailsConverter"),
-            (PostProcessor::FixupStretched, "FixupStretched"),
-            (PostProcessor::FixupM4a, "FixupM4a"),
-            (PostProcessor::FixupM3u8, "FixupM3u8"),
-            (PostProcessor::FixupTimestamp, "FixupTimestamp"),
-            (PostProcessor::FixupDuration, "FixupDuration"),
-        ];
-        let proc_idx = processors
-            .iter()
-            .position(|(p, _)| *p == state.pp_processor)
-            .unwrap_or(0);
-        let proc_selected: SharedString = processors[proc_idx].1.into();
-        let proc_items: Vec<widgets::ComboItem> = processors
-            .into_iter()
-            .map(|(proc_val, lbl)| {
-                widgets::ComboItem::new(
-                    lbl,
-                    cx.listener(move |this, _, _, cx| {
-                        this.settings_view.pp_processor = proc_val;
-                        this.close_dropdown(cx);
-                        cx.notify();
-                    }),
-                )
-            })
-            .collect();
-
-        let executables = [
-            (PpExecutable::None, strings.browser_none),
-            (PpExecutable::AtomicParsley, "AtomicParsley"),
-            (PpExecutable::FFmpeg, "ffmpeg"),
-            (PpExecutable::FFprobe, "ffprobe"),
-        ];
-        let exe_idx = executables
-            .iter()
-            .position(|(e, _)| *e == state.pp_executable)
-            .unwrap_or(0);
-        let exe_selected: SharedString = executables[exe_idx].1.into();
-        let exe_items: Vec<widgets::ComboItem> = executables
-            .into_iter()
-            .map(|(exe_val, lbl)| {
-                widgets::ComboItem::new(
-                    lbl,
-                    cx.listener(move |this, _, _, cx| {
-                        this.settings_view.pp_executable = exe_val;
-                        this.close_dropdown(cx);
-                        cx.notify();
-                    }),
-                )
-            })
-            .collect();
-
         let can_save_pp = !state.pp_name_input.trim().is_empty()
             && !state.pp_args_input.trim().is_empty();
 
@@ -2410,102 +2076,95 @@ fn render_converter_tab(
                     strings.pp_add_arg
                 }),
             )
-            .child(
-                rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1())
-                    .child(
-                        rtl::text_dir(is_rtl, div().w_full().text_xs().text_color(palette.muted))
-                            .child(strings.pp_name_label),
-                    )
-                    .child(
-                        div().w_full().child(render_text_input(
-                            "settings-pp-name-input",
-                            SettingsField::PpName,
-                            &state.pp_name_input,
-                            strings.pp_name_label,
-                            &state.pp_name_focus,
-                            false,
-                            true,
-                            state.caret_visible,
-                            is_rtl,
-                            &palette,
-                            window,
-                            cx,
-                        )),
-                    ),
-            )
-            .child(widgets::settings_card_with_icon(
-                Some(widgets::icons::CODE),
+            .child(labeled_input_block(
+                "settings-pp-name-input",
+                strings.pp_name_label,
+                SettingsField::PpName,
+                &state.pp_name_input,
+                strings.pp_name_label,
+                &state.pp_name_focus,
+                false,
+                true,
+                state.caret_visible,
+                is_rtl,
+                &palette,
+                window,
+                cx,
+            ))
+            .child(combo_card(
+                "settings-pp-processor",
+                widgets::icons::CODE,
                 strings.pp_processor_label,
                 None,
+                &[
+                    (PostProcessor::None, strings.browser_none),
+                    (PostProcessor::Merger, "Merger"),
+                    (PostProcessor::ModifyChapters, "ModifyChapters"),
+                    (PostProcessor::SplitChapters, "SplitChapters"),
+                    (PostProcessor::ExtractAudio, "ExtractAudio"),
+                    (PostProcessor::VideoRemuxer, "VideoRemuxer"),
+                    (PostProcessor::VideoConverter, "VideoConverter"),
+                    (PostProcessor::Metadata, "Metadata"),
+                    (PostProcessor::EmbedSubtitle, "EmbedSubtitle"),
+                    (PostProcessor::EmbedThumbnail, "EmbedThumbnail"),
+                    (PostProcessor::SubtitlesConverter, "SubtitlesConverter"),
+                    (PostProcessor::ThumbnailsConverter, "ThumbnailsConverter"),
+                    (PostProcessor::FixupStretched, "FixupStretched"),
+                    (PostProcessor::FixupM4a, "FixupM4a"),
+                    (PostProcessor::FixupM3u8, "FixupM3u8"),
+                    (PostProcessor::FixupTimestamp, "FixupTimestamp"),
+                    (PostProcessor::FixupDuration, "FixupDuration"),
+                ],
+                state.pp_processor,
+                200.0,
+                app,
                 is_rtl,
+                viewport,
                 &palette,
-                widgets::combo_box(
-                    "settings-pp-processor",
-                    proc_selected,
-                    proc_items,
-                    Some(proc_idx),
-                    app.open_dropdown == Some("settings-pp-processor"),
-                    is_rtl,
-                    true,
-                    200.0,
-                    viewport,
-                    &palette,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_dropdown("settings-pp-processor", cx);
-                    }),
-                    cx.listener(|this, _, _, cx| {
-                        this.close_dropdown(cx);
-                    }),
-                ),
+                cx,
+                |this, proc_val, cx| {
+                    this.settings_view.pp_processor = proc_val;
+                    cx.notify();
+                },
             ))
-            .child(widgets::settings_card_with_icon(
-                Some(widgets::icons::SETTINGS),
+            .child(combo_card(
+                "settings-pp-executable",
+                widgets::icons::SETTINGS,
                 strings.pp_executable_label,
                 None,
+                &[
+                    (PpExecutable::None, strings.browser_none),
+                    (PpExecutable::AtomicParsley, "AtomicParsley"),
+                    (PpExecutable::FFmpeg, "ffmpeg"),
+                    (PpExecutable::FFprobe, "ffprobe"),
+                ],
+                state.pp_executable,
+                200.0,
+                app,
+                is_rtl,
+                viewport,
+                &palette,
+                cx,
+                |this, exe_val, cx| {
+                    this.settings_view.pp_executable = exe_val;
+                    cx.notify();
+                },
+            ))
+            .child(labeled_input_block(
+                "settings-pp-args-input",
+                strings.pp_args_label,
+                SettingsField::PpArgs,
+                &state.pp_args_input,
+                "-c:v copy",
+                &state.pp_args_focus,
+                true,
+                true,
+                state.caret_visible,
                 is_rtl,
                 &palette,
-                widgets::combo_box(
-                    "settings-pp-executable",
-                    exe_selected,
-                    exe_items,
-                    Some(exe_idx),
-                    app.open_dropdown == Some("settings-pp-executable"),
-                    is_rtl,
-                    true,
-                    200.0,
-                    viewport,
-                    &palette,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_dropdown("settings-pp-executable", cx);
-                    }),
-                    cx.listener(|this, _, _, cx| {
-                        this.close_dropdown(cx);
-                    }),
-                ),
+                window,
+                cx,
             ))
-            .child(
-                rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1())
-                    .child(
-                        rtl::text_dir(is_rtl, div().w_full().text_xs().text_color(palette.muted))
-                            .child(strings.pp_args_label),
-                    )
-                    .child(
-                        div().w_full().child(render_text_input(
-                            "settings-pp-args-input",
-                            SettingsField::PpArgs,
-                            &state.pp_args_input,
-                            "-c:v copy",
-                            &state.pp_args_focus,
-                            true,
-                            true,
-                            state.caret_visible,
-                            is_rtl,
-                            &palette,
-                            window,
-                            cx,
-                        )),
-                    ),
-            )
             .child(
                 rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
                     .child(widgets::primary_button(
@@ -2699,68 +2358,40 @@ pub fn render_settings_view(
         ),
     );
 
-    let tabs_bar = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap_1()
-            .border_b_1()
-            .border_color(palette.divider),
-    )
-    .child(render_settings_tab_item(
-        "settings-tab-ui",
-        widgets::icons::COLOR_PALETTE,
-        strings.settings_tab_ui,
-        state.active_tab == SettingsTab::UserInterface,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.settings_view.active_tab = SettingsTab::UserInterface;
-            cx.notify();
-        }),
-    ))
-    .child(render_settings_tab_item(
-        "settings-tab-downloads",
-        widgets::icons::DOWNLOAD,
-        strings.settings_tab_downloads,
-        state.active_tab == SettingsTab::Downloads,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.settings_view.active_tab = SettingsTab::Downloads;
-            cx.notify();
-        }),
-    ))
-    .child(render_settings_tab_item(
-        "settings-tab-downloader",
-        widgets::icons::CLOUD_DOWNLOAD,
-        strings.settings_tab_downloader,
-        state.active_tab == SettingsTab::Downloader,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.settings_view.active_tab = SettingsTab::Downloader;
-            cx.notify();
-        }),
-    ))
-    .child(render_settings_tab_item(
-        "settings-tab-converter",
-        widgets::icons::CODE,
-        strings.settings_tab_converter,
-        state.active_tab == SettingsTab::Converter,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.settings_view.active_tab = SettingsTab::Converter;
-            cx.notify();
-        }),
-    ));
+    let tabs_bar = [
+        (SettingsTab::UserInterface, "settings-tab-ui", widgets::icons::COLOR_PALETTE, strings.settings_tab_ui),
+        (SettingsTab::Downloads, "settings-tab-downloads", widgets::icons::DOWNLOAD, strings.settings_tab_downloads),
+        (SettingsTab::Downloader, "settings-tab-downloader", widgets::icons::CLOUD_DOWNLOAD, strings.settings_tab_downloader),
+        (SettingsTab::Converter, "settings-tab-converter", widgets::icons::CODE, strings.settings_tab_converter),
+    ]
+    .into_iter()
+    .fold(
+        rtl::row_dir(
+            is_rtl,
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap_1()
+                .border_b_1()
+                .border_color(palette.divider),
+        ),
+        |row, (tab, id, icon, label)| {
+            row.child(render_settings_tab_item(
+                id,
+                icon,
+                label,
+                state.active_tab == tab,
+                is_rtl,
+                &palette,
+                cx.listener(move |this, _, _, cx| {
+                    this.close_dropdown(cx);
+                    this.settings_view.active_tab = tab;
+                    cx.notify();
+                }),
+            ))
+        },
+    );
 
     let tab_content = match state.active_tab {
         SettingsTab::UserInterface => {

@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::watch;
 
-pub const MAX_CACHE_ENTRIES: usize = 96;
-pub const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_CACHE_ENTRIES: usize = 48;
+pub const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
 
 const DEFAULT_THUMBNAIL_BYTES: &[u8] =
     include_bytes!("../../../../resources/default_thumbnail.jpg");
@@ -256,10 +256,10 @@ mod tests {
     fn lru_evicts_oldest_on_97th_insert_and_keeps_accessed_entries_hot() {
         let cache = ThumbnailCache::new();
 
-        for i in 1..=96 {
+        for i in 1..=MAX_CACHE_ENTRIES {
             cache.insert_for_test(&format!("https://example.com/thumb/{i}.jpg"), vec![i as u8]);
         }
-        assert_eq!(cache.len(), 96);
+        assert_eq!(cache.len(), MAX_CACHE_ENTRIES);
 
         // Touch entry #1 so entry #2 becomes the least-recently-used item.
         assert_eq!(
@@ -267,25 +267,31 @@ mod tests {
             Some(vec![1])
         );
 
-        // Inserting the 97th entry must evict entry #2 while keeping entry #1 hot.
-        cache.insert_for_test("https://example.com/thumb/97.jpg", vec![97]);
-        assert_eq!(cache.len(), 96);
+        let overflow = MAX_CACHE_ENTRIES + 1;
+        cache.insert_for_test(
+            &format!("https://example.com/thumb/{overflow}.jpg"),
+            vec![overflow as u8],
+        );
+        assert_eq!(cache.len(), MAX_CACHE_ENTRIES);
         assert_eq!(
             cache.get_cached("https://example.com/thumb/1.jpg"),
             Some(vec![1])
         );
         assert_eq!(cache.get_cached("https://example.com/thumb/2.jpg"), None);
         assert_eq!(
-            cache.get_cached("https://example.com/thumb/97.jpg"),
-            Some(vec![97])
+            cache.get_cached(&format!("https://example.com/thumb/{overflow}.jpg")),
+            Some(vec![overflow as u8])
         );
 
         // Also verify strict FIFO eviction when entry #1 is NOT accessed:
         let cache2 = ThumbnailCache::new();
-        for i in 1..=96 {
+        for i in 1..=MAX_CACHE_ENTRIES {
             cache2.insert_for_test(&format!("https://example.com/plain/{i}.jpg"), vec![i as u8]);
         }
-        cache2.insert_for_test("https://example.com/plain/97.jpg", vec![97]);
+        cache2.insert_for_test(
+            &format!("https://example.com/plain/{overflow}.jpg"),
+            vec![overflow as u8],
+        );
         assert_eq!(cache2.get_cached("https://example.com/plain/1.jpg"), None);
         assert_eq!(
             cache2.get_cached("https://example.com/plain/2.jpg"),

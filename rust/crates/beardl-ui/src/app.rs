@@ -40,7 +40,7 @@ pub const APP_VERSION: &str = match option_env!("BEARDL_VERSION") {
     Some(v) if !v.is_empty() => v,
     _ => "2026.5.0",
 };
-const MAX_UI_THUMBNAILS: usize = 96;
+const MAX_UI_THUMBNAILS: usize = 48;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsFileTarget {
@@ -98,10 +98,7 @@ impl BearDlApp {
         let settings = bridge.settings();
         let pending_recovery_count = bridge.pending_recovery_count();
         let settings_view = SettingsViewState::from_settings(&settings, cx);
-        let mut history_view = HistoryViewState::new(settings.history_sort_newest, cx);
-        if let Ok(items) = bridge.history_list("", history_view.sort) {
-            history_view.items = items;
-        }
+        let history_view = HistoryViewState::new(settings.history_sort_newest, cx);
         let mut keyring_view = KeyringViewState::new(cx);
         keyring_view.entries = bridge.keyring_list();
 
@@ -233,6 +230,8 @@ impl BearDlApp {
         }
         if page == AppPage::Downloads {
             self.check_clipboard_suggestion_inner(cx);
+        } else if page == AppPage::Settings {
+            self.settings_view.recheck_tools();
         }
         cx.notify();
     }
@@ -265,6 +264,7 @@ impl BearDlApp {
         self.open_dropdown = None;
         self.history_open = false;
         self.keyring_open = false;
+        self.settings_view.recheck_tools();
         self.about_open = true;
         cx.notify();
     }
@@ -2304,15 +2304,15 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
 
         let bridge = CoreBridge::with_paths(base.join("settings.json"), base.join("data"));
-        assert_eq!(bridge.settings().layout_mode, LayoutMode::Modern);
+        assert_eq!(bridge.settings().layout_mode, LayoutMode::Classic);
 
         let mut next = bridge.settings();
-        next.layout_mode = LayoutMode::Classic;
+        next.layout_mode = LayoutMode::Modern;
         let saved = bridge.apply_settings(next).unwrap();
-        assert_eq!(saved.layout_mode, LayoutMode::Classic);
+        assert_eq!(saved.layout_mode, LayoutMode::Modern);
 
         let reloaded = CoreBridge::with_paths(base.join("settings.json"), base.join("data"));
-        assert_eq!(reloaded.settings().layout_mode, LayoutMode::Classic);
+        assert_eq!(reloaded.settings().layout_mode, LayoutMode::Modern);
 
         bridge.shutdown();
         reloaded.shutdown();
@@ -2373,19 +2373,19 @@ mod tests {
         let mut cache = HashMap::new();
         let mut order = VecDeque::new();
 
-        for i in 0..97 {
+        for i in 0..=MAX_UI_THUMBNAILS {
             let key = format!("https://example.com/thumb-{i}.jpg");
             cache_thumbnail_bounded(&mut cache, &mut order, key, Arc::clone(&img), MAX_UI_THUMBNAILS);
         }
 
         assert!(cache.len() <= MAX_UI_THUMBNAILS);
-        assert_eq!(cache.len(), 96);
-        assert_eq!(order.len(), 96);
+        assert_eq!(cache.len(), MAX_UI_THUMBNAILS);
+        assert_eq!(order.len(), MAX_UI_THUMBNAILS);
         assert!(!cache.contains_key("https://example.com/thumb-0.jpg"));
         assert!(cache.contains_key("https://example.com/thumb-1.jpg"));
-        assert!(cache.contains_key("https://example.com/thumb-96.jpg"));
+        assert!(cache.contains_key(&format!("https://example.com/thumb-{MAX_UI_THUMBNAILS}.jpg")));
 
-        // Re-inserting an existing key promotes it without exceeding 96 entries.
+        // Re-inserting an existing key promotes it without exceeding MAX_UI_THUMBNAILS entries.
         cache_thumbnail_bounded(
             &mut cache,
             &mut order,
@@ -2393,14 +2393,15 @@ mod tests {
             Arc::clone(&img),
             MAX_UI_THUMBNAILS,
         );
+        let extra = MAX_UI_THUMBNAILS + 1;
         cache_thumbnail_bounded(
             &mut cache,
             &mut order,
-            "https://example.com/thumb-97.jpg".to_string(),
+            format!("https://example.com/thumb-{extra}.jpg"),
             Arc::clone(&img),
             MAX_UI_THUMBNAILS,
         );
-        assert_eq!(cache.len(), 96);
+        assert_eq!(cache.len(), MAX_UI_THUMBNAILS);
         assert!(cache.contains_key("https://example.com/thumb-1.jpg"));
         assert!(!cache.contains_key("https://example.com/thumb-2.jpg"));
 

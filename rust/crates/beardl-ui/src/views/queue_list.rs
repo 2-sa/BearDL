@@ -82,6 +82,9 @@ pub fn apply_download_event(items: &mut Vec<UiDownloadItem>, event: DownloadEven
         }
         DownloadEvent::Progress { id, progress } => {
             if let Some(item) = items.iter_mut().find(|item| item.id == id) {
+                if item.progress == progress {
+                    return false;
+                }
                 item.progress = progress;
                 true
             } else {

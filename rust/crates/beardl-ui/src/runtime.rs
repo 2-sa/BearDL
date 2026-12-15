@@ -82,6 +82,8 @@ impl CoreBridge {
             .map(Arc::new);
 
         let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(4)
             .enable_all()
             .build()
             .expect("failed to build tokio runtime");

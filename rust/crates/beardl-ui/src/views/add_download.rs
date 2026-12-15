@@ -1412,6 +1412,72 @@ fn render_media_header(
     .child(info_col)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn add_combo_card(
+    id: &'static str,
+    icon: &'static str,
+    title: &'static str,
+    selected_label: SharedString,
+    items: Vec<widgets::ComboItem>,
+    selected_idx: usize,
+    open_dropdown: Option<&'static str>,
+    min_w: f32,
+    viewport: Size<Pixels>,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    cx: &mut Context<BearDlApp>,
+) -> gpui::Div {
+    widgets::settings_card_with_icon(
+        Some(icon),
+        title,
+        None,
+        is_rtl,
+        palette,
+        widgets::combo_box(
+            id,
+            selected_label,
+            items,
+            Some(selected_idx),
+            open_dropdown == Some(id),
+            is_rtl,
+            true,
+            min_w,
+            viewport,
+            palette,
+            cx.listener(move |this, _, _, cx| this.toggle_dropdown(id, cx)),
+            cx.listener(|this, _, _, cx| this.close_dropdown(cx)),
+        ),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_toggle_card(
+    id: &'static str,
+    icon: &'static str,
+    title: &'static str,
+    subtitle: Option<&str>,
+    value: bool,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    cx: &mut Context<BearDlApp>,
+    mutate: impl Fn(&mut AddDownloadState) + 'static,
+) -> gpui::Div {
+    widgets::settings_toggle_card_with_icon(
+        id,
+        Some(icon),
+        title,
+        subtitle,
+        value,
+        is_rtl,
+        true,
+        palette,
+        cx.listener(move |this, _, _, cx| {
+            mutate(&mut this.add_download);
+            cx.notify();
+        }),
+    )
+}
+
 fn render_file_type_selector(
     selected: MediaFileType,
     open_dropdown: Option<&'static str>,
@@ -1421,17 +1487,11 @@ fn render_file_type_selector(
     strings: &'static Strings,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
-    let lang = if is_rtl {
-        Language::Arabic
-    } else {
-        Language::English
-    };
-
+    let lang = if is_rtl { Language::Arabic } else { Language::English };
     let selected_idx = MediaFileType::ALL
         .iter()
         .position(|ft| *ft == selected)
         .unwrap_or(0);
-    let selected_label: SharedString = media_file_type_label(selected, lang).into();
     let items: Vec<widgets::ComboItem> = MediaFileType::ALL
         .iter()
         .copied()
@@ -1448,48 +1508,33 @@ fn render_file_type_selector(
         })
         .collect();
 
-    let mut col = rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1p5()).child(
-        widgets::settings_card_with_icon(
-            Some(widgets::icons::DOCUMENT),
+    rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_1p5())
+        .child(add_combo_card(
+            "add-download-file-type",
+            widgets::icons::DOCUMENT,
             strings.file_type_label,
-            None,
+            media_file_type_label(selected, lang).into(),
+            items,
+            selected_idx,
+            open_dropdown,
+            190.0,
+            viewport,
             is_rtl,
             &palette,
-            widgets::combo_box(
-                "add-download-file-type",
-                selected_label,
-                items,
-                Some(selected_idx),
-                open_dropdown == Some("add-download-file-type"),
-                is_rtl,
-                true,
-                190.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("add-download-file-type", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
-        ),
-    );
-
-    if selected.is_generic() {
-        col = col.child(
-            rtl::text_dir(
-                is_rtl,
-                div()
-                    .w_full()
-                    .text_xs()
-                    .text_color(palette.status_warning_fg),
+            cx,
+        ))
+        .when(selected.is_generic(), |col| {
+            col.child(
+                rtl::text_dir(
+                    is_rtl,
+                    div()
+                        .w_full()
+                        .text_xs()
+                        .text_color(palette.status_warning_fg),
+                )
+                .child(strings.generic_type_note),
             )
-            .child(strings.generic_type_note),
-        );
-    }
-
-    col
+        })
 }
 
 fn render_pp_arg_selector(
@@ -1529,30 +1574,19 @@ fn render_pp_arg_selector(
         ));
     }
 
-    widgets::settings_card_with_icon(
-        Some(widgets::icons::CODE),
+    add_combo_card(
+        "add-download-pp-arg",
+        widgets::icons::CODE,
         strings.post_processor_arg_label,
-        None,
+        selected_label,
+        items,
+        selected_idx,
+        open_dropdown,
+        190.0,
+        viewport,
         is_rtl,
         &palette,
-        widgets::combo_box(
-            "add-download-pp-arg",
-            selected_label,
-            items,
-            Some(selected_idx),
-            open_dropdown == Some("add-download-pp-arg"),
-            is_rtl,
-            true,
-            190.0,
-            viewport,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.toggle_dropdown("add-download-pp-arg", cx);
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.close_dropdown(cx);
-            }),
-        ),
+        cx,
     )
 }
 
@@ -2162,30 +2196,19 @@ fn render_url_input_stage(
                 .flex_col()
                 .gap_2(),
         )
-        .child(widgets::settings_card_with_icon(
-            Some(widgets::icons::USER),
+        .child(add_combo_card(
+            "add-download-credential",
+            widgets::icons::USER,
             strings.credential_label,
-            None,
+            cred_selected_label,
+            cred_items,
+            cred_selected_idx,
+            app.open_dropdown,
+            180.0,
+            viewport,
             is_rtl,
             &palette,
-            widgets::combo_box(
-                "add-download-credential",
-                cred_selected_label,
-                cred_items,
-                Some(cred_selected_idx),
-                app.open_dropdown == Some("add-download-credential"),
-                is_rtl,
-                true,
-                180.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("add-download-credential", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
         ));
 
         if state.selected_credential_id.is_none() {
@@ -2227,37 +2250,28 @@ fn render_url_input_stage(
 
     if !settings.fast_download {
         root = root
-            .child(widgets::settings_toggle_card_with_icon(
+            .child(add_toggle_card(
                 "add-download-imm-video",
-                Some(widgets::icons::VIDEO),
+                widgets::icons::VIDEO,
                 strings.download_immediately_video,
                 None,
                 state.download_immediately_video,
                 is_rtl,
-                true,
                 &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.add_download.toggle_download_immediately_video();
-                    cx.notify();
-                }),
+                cx,
+                |s| s.toggle_download_immediately_video(),
             ))
-            .child(widgets::settings_toggle_card_with_icon(
+            .child(add_toggle_card(
                 "add-download-imm-audio",
-                Some(widgets::icons::AUDIO),
+                widgets::icons::AUDIO,
                 strings.download_immediately_audio,
-                if state.download_immediately_video || state.download_immediately_audio {
-                    Some(strings.download_immediately_hint)
-                } else {
-                    None
-                },
+                (state.download_immediately_video || state.download_immediately_audio)
+                    .then_some(strings.download_immediately_hint),
                 state.download_immediately_audio,
                 is_rtl,
-                true,
                 &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.add_download.toggle_download_immediately_audio();
-                    cx.notify();
-                }),
+                cx,
+                |s| s.toggle_download_immediately_audio(),
             ));
     }
 
@@ -2503,7 +2517,6 @@ fn render_single_general_tab(
 
     if !state.file_type.is_audio() && info.has_video_formats && !video_choices.is_empty() {
         let v_idx = state.selected_video_ix.min(video_choices.len() - 1);
-        let v_selected: SharedString = video_choices[v_idx].label.clone().into();
         let v_items: Vec<widgets::ComboItem> = video_choices
             .iter()
             .enumerate()
@@ -2519,37 +2532,24 @@ fn render_single_general_tab(
                 )
             })
             .collect();
-
-        col = col.child(widgets::settings_card_with_icon(
-            Some(widgets::icons::VIDEO),
+        col = col.child(add_combo_card(
+            "add-single-vfmt",
+            widgets::icons::VIDEO,
             strings.video_format_label,
-            None,
+            video_choices[v_idx].label.clone().into(),
+            v_items,
+            v_idx,
+            app.open_dropdown,
+            210.0,
+            viewport,
             is_rtl,
             &palette,
-            widgets::combo_box(
-                "add-single-vfmt",
-                v_selected,
-                v_items,
-                Some(v_idx),
-                app.open_dropdown == Some("add-single-vfmt"),
-                is_rtl,
-                true,
-                210.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("add-single-vfmt", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
         ));
     }
 
     if (state.file_type.is_audio() || info.has_audio_formats) && !audio_choices.is_empty() {
         let a_idx = state.selected_audio_ix.min(audio_choices.len() - 1);
-        let a_selected: SharedString = audio_choices[a_idx].label.clone().into();
         let a_items: Vec<widgets::ComboItem> = audio_choices
             .iter()
             .enumerate()
@@ -2564,35 +2564,146 @@ fn render_single_general_tab(
                 )
             })
             .collect();
-
-        col = col.child(widgets::settings_card_with_icon(
-            Some(widgets::icons::AUDIO),
+        col = col.child(add_combo_card(
+            "add-single-afmt",
+            widgets::icons::AUDIO,
             strings.audio_format_label,
-            None,
+            audio_choices[a_idx].label.clone().into(),
+            a_items,
+            a_idx,
+            app.open_dropdown,
+            210.0,
+            viewport,
             is_rtl,
             &palette,
-            widgets::combo_box(
-                "add-single-afmt",
-                a_selected,
-                a_items,
-                Some(a_idx),
-                app.open_dropdown == Some("add-single-afmt"),
-                is_rtl,
-                true,
-                210.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("add-single-afmt", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
         ));
     }
 
     col
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_common_advanced_controls(
+    col: gpui::Div,
+    split_id: &'static str,
+    export_desc_id: &'static str,
+    exclude_hist_id: &'static str,
+    app: &BearDlApp,
+    viewport: Size<Pixels>,
+    is_rtl: bool,
+    palette: ThemePalette,
+    strings: &'static Strings,
+    cx: &mut Context<BearDlApp>,
+) -> gpui::Div {
+    let state = &app.add_download;
+    col.child(add_toggle_card(
+        split_id,
+        widgets::icons::TAG,
+        strings.split_chapters,
+        Some(strings.split_chapters_desc),
+        state.split_chapters,
+        is_rtl,
+        &palette,
+        cx,
+        |s| s.split_chapters = !s.split_chapters,
+    ))
+    .child(add_toggle_card(
+        export_desc_id,
+        widgets::icons::DOCUMENT,
+        strings.export_description,
+        Some(strings.export_description_desc),
+        state.export_description,
+        is_rtl,
+        &palette,
+        cx,
+        |s| s.export_description = !s.export_description,
+    ))
+    .child(add_toggle_card(
+        exclude_hist_id,
+        widgets::icons::HISTORY,
+        strings.exclude_from_history,
+        None,
+        state.exclude_from_history,
+        is_rtl,
+        &palette,
+        cx,
+        |s| s.exclude_from_history = !s.exclude_from_history,
+    ))
+    .child(render_pp_arg_selector(
+        state.selected_pp_arg_name.as_deref(),
+        &app.settings,
+        app.open_dropdown,
+        viewport,
+        is_rtl,
+        palette,
+        strings,
+        cx,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_config_footer(
+    download_id: &'static str,
+    cancel_id: &'static str,
+    back_id: &'static str,
+    can_download: bool,
+    is_playlist: bool,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    strings: &'static Strings,
+    cx: &mut Context<BearDlApp>,
+) -> AnyElement {
+    rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
+        .child(
+            widgets::primary_button(
+                download_id,
+                strings.start_download,
+                palette,
+                can_download,
+                cx.listener(move |this, _, _, cx| {
+                    let valid = is_playlist || this.add_download.validate_single_timeframe();
+                    if valid
+                        && let Some((reqs, m3u)) = this
+                            .add_download
+                            .build_submit_requests(&this.settings, &this.keyring_view.entries)
+                    {
+                        this.submit_download_requests(reqs, m3u, cx);
+                        this.close_add_download_modal(cx);
+                    } else if !is_playlist {
+                        cx.notify();
+                    }
+                }),
+            )
+            .flex_1(),
+        )
+        .child(widgets::secondary_button(
+            cancel_id,
+            strings.action_cancel,
+            palette,
+            true,
+            cx.listener(|this, _, _, cx| this.close_add_download_modal(cx)),
+        ))
+        .child(render_back_button(
+            back_id,
+            is_rtl,
+            palette,
+            strings,
+            cx.listener(move |this, _, window, cx| {
+                this.close_dropdown(cx);
+                if is_playlist {
+                    this.add_download.playlist = None;
+                } else {
+                    this.add_download.discovered = None;
+                }
+                this.add_download.discovery_error = None;
+                this.add_download.stage = AddStage::UrlInput;
+                this.add_download.active_field = AddInputField::Url;
+                window.focus(&this.add_download.url_focus);
+                cx.notify();
+            }),
+        ))
+        .into_any_element()
 }
 
 fn render_single_advanced_tab(
@@ -2605,7 +2716,6 @@ fn render_single_advanced_tab(
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
     let state = &app.add_download;
-    let settings = &app.settings;
     let viewport = window.viewport_size();
     let tf_err_msg = strings.timeframe_invalid_error;
 
@@ -2667,66 +2777,25 @@ fn render_single_advanced_tab(
         );
     }
 
-    rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_2())
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-single-split-chapters",
-            Some(widgets::icons::TAG),
-            strings.split_chapters,
-            Some(strings.split_chapters_desc),
-            state.split_chapters,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.split_chapters = !this.add_download.split_chapters;
-                cx.notify();
-            }),
-        ))
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-single-export-desc",
-            Some(widgets::icons::DOCUMENT),
-            strings.export_description,
-            Some(strings.export_description_desc),
-            state.export_description,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.export_description = !this.add_download.export_description;
-                cx.notify();
-            }),
-        ))
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-single-exclude-hist",
-            Some(widgets::icons::HISTORY),
-            strings.exclude_from_history,
-            None,
-            state.exclude_from_history,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.exclude_from_history = !this.add_download.exclude_from_history;
-                cx.notify();
-            }),
-        ))
-        .child(render_pp_arg_selector(
-            state.selected_pp_arg_name.as_deref(),
-            settings,
-            app.open_dropdown,
-            viewport,
-            is_rtl,
-            palette,
-            strings,
-            cx,
-        ))
-        .child(time_row)
-        .when(state.timeframe_error, |col| {
-            col.child(
-                rtl::text_dir(is_rtl, div().w_full().text_xs().text_color(palette.error))
-                    .child(tf_err_msg),
-            )
-        })
+    append_common_advanced_controls(
+        rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_2()),
+        "add-single-split-chapters",
+        "add-single-export-desc",
+        "add-single-exclude-hist",
+        app,
+        viewport,
+        is_rtl,
+        palette,
+        strings,
+        cx,
+    )
+    .child(time_row)
+    .when(state.timeframe_error, |col| {
+        col.child(
+            rtl::text_dir(is_rtl, div().w_full().text_xs().text_color(palette.error))
+                .child(tf_err_msg),
+        )
+    })
 }
 
 fn render_single_config_stage(
@@ -2739,60 +2808,46 @@ fn render_single_config_stage(
     cx: &mut Context<BearDlApp>,
 ) -> (AnyElement, AnyElement) {
     let state = &app.add_download;
-    let tab_bar = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .px_1()
-            .pt_1()
-            .rounded(px(8.))
-            .bg(palette.surface_alt)
-            .border_1()
-            .border_color(palette.border)
-            .flex()
-            .items_center()
-            .gap_1(),
-    )
-    .child(tab_pill(
-        "add-single-tab-general",
-        widgets::icons::VIDEO,
-        strings.tab_general,
-        state.single_tab == SingleConfigTab::General,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.single_tab = SingleConfigTab::General;
-            sync_thumbnail_and_credentials(this, cx);
-            cx.notify();
-        }),
-    ))
-    .child(tab_pill(
-        "add-single-tab-subtitles",
-        widgets::icons::CAPTION,
-        strings.tab_subtitles,
-        state.single_tab == SingleConfigTab::Subtitles,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.single_tab = SingleConfigTab::Subtitles;
-            cx.notify();
-        }),
-    ))
-    .child(tab_pill(
-        "add-single-tab-advanced",
-        widgets::icons::CODE,
-        strings.tab_advanced,
-        state.single_tab == SingleConfigTab::Advanced,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.single_tab = SingleConfigTab::Advanced;
-            cx.notify();
-        }),
-    ));
+    let tab_bar = [
+        (SingleConfigTab::General, "add-single-tab-general", widgets::icons::VIDEO, strings.tab_general, true),
+        (SingleConfigTab::Subtitles, "add-single-tab-subtitles", widgets::icons::CAPTION, strings.tab_subtitles, false),
+        (SingleConfigTab::Advanced, "add-single-tab-advanced", widgets::icons::CODE, strings.tab_advanced, false),
+    ]
+    .into_iter()
+    .fold(
+        rtl::row_dir(
+            is_rtl,
+            div()
+                .w_full()
+                .px_1()
+                .pt_1()
+                .rounded(px(8.))
+                .bg(palette.surface_alt)
+                .border_1()
+                .border_color(palette.border)
+                .flex()
+                .items_center()
+                .gap_1(),
+        ),
+        |row, (tab, id, icon, label, sync_meta)| {
+            row.child(tab_pill(
+                id,
+                icon,
+                label,
+                state.single_tab == tab,
+                is_rtl,
+                &palette,
+                cx.listener(move |this, _, _, cx| {
+                    this.close_dropdown(cx);
+                    this.add_download.single_tab = tab;
+                    if sync_meta {
+                        sync_thumbnail_and_credentials(this, cx);
+                    }
+                    cx.notify();
+                }),
+            ))
+        },
+    );
 
     let body = match state.single_tab {
         SingleConfigTab::General => {
@@ -2816,55 +2871,17 @@ fn render_single_config_stage(
         }
     };
 
-    let footer = rtl::row_dir(
-        is_rtl,
-        div().w_full().flex().items_center().gap_2(),
-    )
-    .child(
-        widgets::primary_button(
-            "add-single-download-btn",
-            strings.start_download,
-            &palette,
-            !state.timeframe_error,
-            cx.listener(|this, _, _, cx| {
-                if this.add_download.validate_single_timeframe()
-                    && let Some((reqs, m3u)) = this
-                        .add_download
-                        .build_submit_requests(&this.settings, &this.keyring_view.entries)
-                {
-                    this.submit_download_requests(reqs, m3u, cx);
-                    this.close_add_download_modal(cx);
-                } else {
-                    cx.notify();
-                }
-            }),
-        )
-        .flex_1(),
-    )
-    .child(widgets::secondary_button(
+    let footer = render_config_footer(
+        "add-single-download-btn",
         "add-single-cancel-btn",
-        strings.action_cancel,
-        &palette,
-        true,
-        cx.listener(|this, _, _, cx| {
-            this.close_add_download_modal(cx);
-        }),
-    ))
-    .child(render_back_button(
         "add-single-back-btn",
+        !state.timeframe_error,
+        false,
         is_rtl,
         &palette,
         strings,
-        cx.listener(|this, _, window, cx| {
-            this.close_dropdown(cx);
-            this.add_download.discovered = None;
-            this.add_download.discovery_error = None;
-            this.add_download.stage = AddStage::UrlInput;
-            this.add_download.active_field = AddInputField::Url;
-            window.focus(&this.add_download.url_focus);
-            cx.notify();
-        }),
-    ));
+        cx,
+    );
 
     let content = div()
         .w_full()
@@ -2874,7 +2891,7 @@ fn render_single_config_stage(
         .child(tab_bar)
         .child(body);
 
-    (content.into_any_element(), footer.into_any_element())
+    (content.into_any_element(), footer)
 }
 
 fn render_playlist_general_tab(
@@ -2964,31 +2981,19 @@ fn render_playlist_general_tab(
                 )
             })
             .collect();
-
-        col = col.child(widgets::settings_card_with_icon(
-            Some(widgets::icons::VIDEO),
+        col = col.child(add_combo_card(
+            "add-pl-resolution",
+            widgets::icons::VIDEO,
             strings.suggested_video_resolution,
-            None,
+            res_selected,
+            res_items,
+            res_idx,
+            app.open_dropdown,
+            190.0,
+            viewport,
             is_rtl,
             &palette,
-            widgets::combo_box(
-                "add-pl-resolution",
-                res_selected,
-                res_items,
-                Some(res_idx),
-                app.open_dropdown == Some("add-pl-resolution"),
-                is_rtl,
-                true,
-                190.0,
-                viewport,
-                &palette,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("add-pl-resolution", cx);
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.close_dropdown(cx);
-                }),
-            ),
+            cx,
         ));
     }
 
@@ -3027,30 +3032,19 @@ fn render_playlist_general_tab(
         })
         .collect();
 
-    col.child(widgets::settings_card_with_icon(
-        Some(widgets::icons::AUDIO),
+    col.child(add_combo_card(
+        "add-pl-audio-bitrate",
+        widgets::icons::AUDIO,
         strings.suggested_audio_bitrate,
-        None,
+        abr_selected,
+        abr_items,
+        abr_idx,
+        app.open_dropdown,
+        190.0,
+        viewport,
         is_rtl,
         &palette,
-        widgets::combo_box(
-            "add-pl-audio-bitrate",
-            abr_selected,
-            abr_items,
-            Some(abr_idx),
-            app.open_dropdown == Some("add-pl-audio-bitrate"),
-            is_rtl,
-            true,
-            190.0,
-            viewport,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.toggle_dropdown("add-pl-audio-bitrate", cx);
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.close_dropdown(cx);
-            }),
-        ),
+        cx,
     ))
 }
 
@@ -3328,76 +3322,31 @@ fn render_playlist_advanced_tab(
     window: &Window,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
-    let state = &app.add_download;
-    let settings = &app.settings;
-    let viewport = window.viewport_size();
-    rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_2())
-        .child(widgets::settings_toggle_card_with_icon(
+    let col = rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_2()).child(
+        add_toggle_card(
             "add-pl-export-m3u",
-            Some(widgets::icons::DOCUMENT),
+            widgets::icons::DOCUMENT,
             strings.export_m3u,
             None,
-            state.playlist_export_m3u,
+            app.add_download.playlist_export_m3u,
             is_rtl,
-            true,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.playlist_export_m3u = !this.add_download.playlist_export_m3u;
-                cx.notify();
-            }),
-        ))
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-pl-split-chapters",
-            Some(widgets::icons::TAG),
-            strings.split_chapters,
-            Some(strings.split_chapters_desc),
-            state.split_chapters,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.split_chapters = !this.add_download.split_chapters;
-                cx.notify();
-            }),
-        ))
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-pl-export-desc",
-            Some(widgets::icons::DOCUMENT),
-            strings.export_description,
-            Some(strings.export_description_desc),
-            state.export_description,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.export_description = !this.add_download.export_description;
-                cx.notify();
-            }),
-        ))
-        .child(widgets::settings_toggle_card_with_icon(
-            "add-pl-exclude-hist",
-            Some(widgets::icons::HISTORY),
-            strings.exclude_from_history,
-            None,
-            state.exclude_from_history,
-            is_rtl,
-            true,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.add_download.exclude_from_history = !this.add_download.exclude_from_history;
-                cx.notify();
-            }),
-        ))
-        .child(render_pp_arg_selector(
-            state.selected_pp_arg_name.as_deref(),
-            settings,
-            app.open_dropdown,
-            viewport,
-            is_rtl,
-            palette,
-            strings,
             cx,
-        ))
+            |s| s.playlist_export_m3u = !s.playlist_export_m3u,
+        ),
+    );
+    append_common_advanced_controls(
+        col,
+        "add-pl-split-chapters",
+        "add-pl-export-desc",
+        "add-pl-exclude-hist",
+        app,
+        window.viewport_size(),
+        is_rtl,
+        palette,
+        strings,
+        cx,
+    )
 }
 
 fn render_playlist_config_stage(
@@ -3410,11 +3359,7 @@ fn render_playlist_config_stage(
     cx: &mut Context<BearDlApp>,
 ) -> (Option<AnyElement>, AnyElement, AnyElement) {
     let state = &app.add_download;
-    let lang = if is_rtl {
-        Language::Arabic
-    } else {
-        Language::English
-    };
+    let lang = if is_rtl { Language::Arabic } else { Language::English };
     let selected_count = pl
         .items
         .iter()
@@ -3432,73 +3377,47 @@ fn render_playlist_config_stage(
         .into_any_element(),
     );
 
-    let tab_bar = rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .px_1()
-            .pt_1()
-            .rounded(px(8.))
-            .bg(palette.surface_alt)
-            .border_1()
-            .border_color(palette.border)
-            .flex()
-            .items_center()
-            .gap_1(),
-    )
-    .child(tab_pill(
-        "add-pl-tab-general",
-        widgets::icons::VIDEO,
-        strings.tab_general,
-        state.playlist_tab == PlaylistConfigTab::General,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.playlist_tab = PlaylistConfigTab::General;
-            sync_thumbnail_and_credentials(this, cx);
-            cx.notify();
-        }),
-    ))
-    .child(tab_pill(
-        "add-pl-tab-items",
-        widgets::icons::MORE,
-        strings.tab_items,
-        state.playlist_tab == PlaylistConfigTab::Items,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.playlist_tab = PlaylistConfigTab::Items;
-            cx.notify();
-        }),
-    ))
-    .child(tab_pill(
-        "add-pl-tab-subtitles",
-        widgets::icons::CAPTION,
-        strings.tab_subtitles,
-        state.playlist_tab == PlaylistConfigTab::Subtitles,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.playlist_tab = PlaylistConfigTab::Subtitles;
-            cx.notify();
-        }),
-    ))
-    .child(tab_pill(
-        "add-pl-tab-advanced",
-        widgets::icons::CODE,
-        strings.tab_advanced,
-        state.playlist_tab == PlaylistConfigTab::Advanced,
-        is_rtl,
-        &palette,
-        cx.listener(|this, _, _, cx| {
-            this.close_dropdown(cx);
-            this.add_download.playlist_tab = PlaylistConfigTab::Advanced;
-            cx.notify();
-        }),
-    ));
+    let tab_bar = [
+        (PlaylistConfigTab::General, "add-pl-tab-general", widgets::icons::VIDEO, strings.tab_general, true),
+        (PlaylistConfigTab::Items, "add-pl-tab-items", widgets::icons::MORE, strings.tab_items, false),
+        (PlaylistConfigTab::Subtitles, "add-pl-tab-subtitles", widgets::icons::CAPTION, strings.tab_subtitles, false),
+        (PlaylistConfigTab::Advanced, "add-pl-tab-advanced", widgets::icons::CODE, strings.tab_advanced, false),
+    ]
+    .into_iter()
+    .fold(
+        rtl::row_dir(
+            is_rtl,
+            div()
+                .w_full()
+                .px_1()
+                .pt_1()
+                .rounded(px(8.))
+                .bg(palette.surface_alt)
+                .border_1()
+                .border_color(palette.border)
+                .flex()
+                .items_center()
+                .gap_1(),
+        ),
+        |row, (tab, id, icon, label, sync_meta)| {
+            row.child(tab_pill(
+                id,
+                icon,
+                label,
+                state.playlist_tab == tab,
+                is_rtl,
+                &palette,
+                cx.listener(move |this, _, _, cx| {
+                    this.close_dropdown(cx);
+                    this.add_download.playlist_tab = tab;
+                    if sync_meta {
+                        sync_thumbnail_and_credentials(this, cx);
+                    }
+                    cx.notify();
+                }),
+            ))
+        },
+    );
 
     let body = match state.playlist_tab {
         PlaylistConfigTab::General => {
@@ -3526,52 +3445,17 @@ fn render_playlist_config_stage(
         }
     };
 
-    let footer = rtl::row_dir(
-        is_rtl,
-        div().w_full().flex().items_center().gap_2(),
-    )
-    .child(
-        widgets::primary_button(
-            "add-pl-download-btn",
-            strings.start_download,
-            &palette,
-            can_download,
-            cx.listener(|this, _, _, cx| {
-                if let Some((reqs, m3u)) = this
-                    .add_download
-                    .build_submit_requests(&this.settings, &this.keyring_view.entries)
-                {
-                    this.submit_download_requests(reqs, m3u, cx);
-                    this.close_add_download_modal(cx);
-                }
-            }),
-        )
-        .flex_1(),
-    )
-    .child(widgets::secondary_button(
+    let footer = render_config_footer(
+        "add-pl-download-btn",
         "add-pl-cancel-btn",
-        strings.action_cancel,
-        &palette,
-        true,
-        cx.listener(|this, _, _, cx| {
-            this.close_add_download_modal(cx);
-        }),
-    ))
-    .child(render_back_button(
         "add-pl-back-btn",
+        can_download,
+        true,
         is_rtl,
         &palette,
         strings,
-        cx.listener(|this, _, window, cx| {
-            this.close_dropdown(cx);
-            this.add_download.playlist = None;
-            this.add_download.discovery_error = None;
-            this.add_download.stage = AddStage::UrlInput;
-            this.add_download.active_field = AddInputField::Url;
-            window.focus(&this.add_download.url_focus);
-            cx.notify();
-        }),
-    ));
+        cx,
+    );
 
     let content = div()
         .w_full()
@@ -3581,7 +3465,7 @@ fn render_playlist_config_stage(
         .child(tab_bar)
         .child(body);
 
-    (count_badge, content.into_any_element(), footer.into_any_element())
+    (count_badge, content.into_any_element(), footer)
 }
 
 pub fn render_add_download_dialog_card(

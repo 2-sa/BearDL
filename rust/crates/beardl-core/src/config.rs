@@ -85,7 +85,7 @@ mod tests {
         let settings = load_settings(&path);
         assert_eq!(settings.language, Language::Arabic);
         assert_eq!(settings.theme, ThemeMode::System);
-        assert_eq!(settings.layout_mode, LayoutMode::Modern);
+        assert_eq!(settings.layout_mode, LayoutMode::Classic);
         assert_eq!(settings.max_concurrent_downloads, 3);
         assert!(settings.warn_before_duplicate_download);
         assert!(settings.auto_use_keyring_credentials);
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(settings.ffmpeg_path, None);
 
         // Verify expanded fields populated with BearDL defaults
-        assert_eq!(settings.layout_mode, LayoutMode::Modern);
+        assert_eq!(settings.layout_mode, LayoutMode::Classic);
         assert!(settings.warn_before_duplicate_download);
         assert!(settings.auto_use_keyring_credentials);
         assert!(settings.overwrite_existing_files);
@@ -207,12 +207,12 @@ mod tests {
     fn load_settings_strips_utf8_bom_prefix() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("bom-settings.json");
-        let content = "\u{feff}{\"theme\":\"Light\",\"layout_mode\":\"Classic\"}";
+        let content = "\u{feff}{\"theme\":\"Light\",\"layout_mode\":\"Modern\"}";
         std::fs::write(&path, content.as_bytes()).unwrap();
 
         let loaded = load_settings(&path);
         assert_eq!(loaded.theme, ThemeMode::Light);
-        assert_eq!(loaded.layout_mode, LayoutMode::Classic);
+        assert_eq!(loaded.layout_mode, LayoutMode::Modern);
     }
 
     #[test]

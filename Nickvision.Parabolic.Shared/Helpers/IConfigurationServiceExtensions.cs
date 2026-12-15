@@ -437,7 +437,7 @@ public static class IConfigurationServiceExtensions
 
         public bool UseModernLayout
         {
-            get => configurationService.Get("UseModernLayout", true);
+            get => configurationService.Get("UseModernLayout", false);
 
             set => configurationService.Set("UseModernLayout", value);
         }

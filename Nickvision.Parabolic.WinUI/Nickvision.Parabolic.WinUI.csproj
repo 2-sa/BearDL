@@ -22,6 +22,10 @@
 		<StartupObject>Nickvision.Parabolic.WinUI.Program</StartupObject>
 		<Version>2026.5.0</Version>
 		<PublishAot>true</PublishAot>
+		<OptimizationPreference>Speed</OptimizationPreference>
+		<ServerGarbageCollection>false</ServerGarbageCollection>
+		<EventSourceSupport>false</EventSourceSupport>
+		<UseSystemResourceKeys>true</UseSystemResourceKeys>
 	</PropertyGroup>
 
 	<ItemGroup>

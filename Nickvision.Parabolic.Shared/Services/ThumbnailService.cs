@@ -11,7 +11,9 @@ namespace Nickvision.Parabolic.Shared.Services;
 
 public class ThumbnailService : IThumbnailService
 {
-    private const int MaxCacheEntries = 96;
+    private const int MaxCacheEntries = 48;
+    private const int MaxThumbnailBytes = 2 * 1024 * 1024;
+    private const int MaxMediaMapEntries = 256;
 
     private readonly ILogger<ThumbnailService> _logger;
     private readonly HttpClient _httpClient;
@@ -75,6 +77,10 @@ public class ThumbnailService : IThumbnailService
             }
             else
             {
+                if (_mediaMap.Count >= MaxMediaMapEntries)
+                {
+                    _mediaMap.Clear();
+                }
                 _mediaMap[media.Url] = media.ThumbnailUrl;
                 _logger.LogDebug($"Mapped media url ({media.Url}) to thumbnail url ({media.ThumbnailUrl}).");
             }
@@ -129,9 +135,9 @@ public class ThumbnailService : IThumbnailService
                 {
                     _logger.LogWarning($"Failed to download thumbnail for url ({fetchUrl}): {e.Message}. Using default thumbnail.");
                 }
-                if (downloaded.Length == 0)
+                if (downloaded.Length == 0 || downloaded.Length > MaxThumbnailBytes)
                 {
-                    _logger.LogWarning($"Downloaded image bytes for url ({fetchUrl}) are empty. Using default thumbnail.");
+                    _logger.LogWarning($"Downloaded image bytes for url ({fetchUrl}) are empty or exceed {MaxThumbnailBytes} bytes. Using default thumbnail.");
                 }
                 else
                 {

@@ -39,8 +39,10 @@ public sealed partial class DownloadRow : UserControl
     private BoundedLog _log;
     private bool _logDirty;
     private long _lastLogUiUpdateTicks;
+    private long _lastProgressUiUpdateTicks;
     private bool _isPaused;
     private string _currentVisualState = "StatusRunningState";
+    private bool _visualStateApplied;
 
     public event EventHandler<int>? PauseRequested;
     public event EventHandler<int>? ResumeRequested;
@@ -61,7 +63,9 @@ public sealed partial class DownloadRow : UserControl
         _log = new BoundedLog();
         _logDirty = false;
         _lastLogUiUpdateTicks = 0;
+        _lastProgressUiUpdateTicks = 0;
         _isPaused = false;
+        _visualStateApplied = false;
         _logRefreshTimer = DispatcherQueue.CreateTimer();
         _logRefreshTimer.Interval = TimeSpan.FromMilliseconds(250);
         _logRefreshTimer.IsRepeating = false;
@@ -97,7 +101,12 @@ public sealed partial class DownloadRow : UserControl
 
     private void SetVisualState(string stateName)
     {
+        if (_visualStateApplied && _currentVisualState == stateName)
+        {
+            return;
+        }
         _currentVisualState = stateName;
+        _visualStateApplied = true;
         VisualStateManager.GoToState(this, stateName, false);
     }
 
@@ -255,18 +264,13 @@ public sealed partial class DownloadRow : UserControl
 
     public void TriggerProgressState(DownloadProgressChangedEventArgs args)
     {
-        SetVisualState("StatusRunningState");
-        IcnStatus.Glyph = "\uE896";
-        LblStatusBadge.Text = _translator._("Running");
-        ProgBar.Visibility = Visibility.Visible;
-        GridFileInfo.Visibility = Visibility.Collapsed;
+        var now = Environment.TickCount64;
         if (args.LogChunk.Length > 0)
         {
             _log.Enqueue(args.LogChunk.ToString());
             _logDirty = true;
             if (GridLog.Visibility == Visibility.Visible)
             {
-                var now = Environment.TickCount64;
                 if (now - _lastLogUiUpdateTicks >= 250)
                 {
                     _logRefreshTimer.Stop();
@@ -278,29 +282,91 @@ public sealed partial class DownloadRow : UserControl
                 }
             }
         }
+        var isIndeterminate = double.IsNaN(args.Progress) || double.IsNegativeInfinity(args.Progress);
+        var isTerminalProgress = !isIndeterminate && args.Progress >= 1.0;
+        if (!isTerminalProgress && _lastProgressUiUpdateTicks != 0 && now - _lastProgressUiUpdateTicks < 150)
+        {
+            return;
+        }
+        _lastProgressUiUpdateTicks = now;
+
+        SetVisualState("StatusRunningState");
+        if (IcnStatus.Glyph != "\uE896")
+        {
+            IcnStatus.Glyph = "\uE896";
+        }
+        var runningLabel = _translator._("Running");
+        if (LblStatusBadge.Text != runningLabel)
+        {
+            LblStatusBadge.Text = runningLabel;
+        }
+        if (ProgBar.Visibility != Visibility.Visible)
+        {
+            ProgBar.Visibility = Visibility.Visible;
+        }
+        if (GridFileInfo.Visibility != Visibility.Collapsed)
+        {
+            GridFileInfo.Visibility = Visibility.Collapsed;
+        }
         if (double.IsNaN(args.Progress))
         {
-            LblStatus.Text = _translator._("Processing");
-            LblStatus.Visibility = Visibility.Visible;
-            ProgBar.Value = 0.0;
-            ProgBar.IsIndeterminate = true;
+            var processingLabel = _translator._("Processing");
+            if (LblStatus.Text != processingLabel)
+            {
+                LblStatus.Text = processingLabel;
+            }
+            if (LblStatus.Visibility != Visibility.Visible)
+            {
+                LblStatus.Visibility = Visibility.Visible;
+            }
+            if (ProgBar.Value != 0.0)
+            {
+                ProgBar.Value = 0.0;
+            }
+            if (!ProgBar.IsIndeterminate)
+            {
+                ProgBar.IsIndeterminate = true;
+            }
         }
         else if (double.IsNegativeInfinity(args.Progress))
         {
-            LblStatus.Text = _translator._("Sleeping for {0}", TimeSpan.FromSeconds(args.Speed).ToString("g"));
-            LblStatus.Visibility = Visibility.Visible;
-            ProgBar.Value = 0.0;
-            ProgBar.IsIndeterminate = true;
+            var sleepLabel = _translator._("Sleeping for {0}", TimeSpan.FromSeconds(args.Speed).ToString("g"));
+            if (LblStatus.Text != sleepLabel)
+            {
+                LblStatus.Text = sleepLabel;
+            }
+            if (LblStatus.Visibility != Visibility.Visible)
+            {
+                LblStatus.Visibility = Visibility.Visible;
+            }
+            if (ProgBar.Value != 0.0)
+            {
+                ProgBar.Value = 0.0;
+            }
+            if (!ProgBar.IsIndeterminate)
+            {
+                ProgBar.IsIndeterminate = true;
+            }
         }
         else
         {
-            LblStatus.Text = _translator._("{0}% Complete • {1} • {2} Remaining",
+            var statusText = _translator._("{0}% Complete • {1} • {2} Remaining",
                 Math.Round(args.Progress * 100, 2),
                 args.Speed > 0 ? args.SpeedString : _translator._("Unknown"),
                 args.Eta > 0 ? args.EtaString : _translator._("Unknown"));
-            LblStatus.Visibility = Visibility.Visible;
+            if (LblStatus.Text != statusText)
+            {
+                LblStatus.Text = statusText;
+            }
+            if (LblStatus.Visibility != Visibility.Visible)
+            {
+                LblStatus.Visibility = Visibility.Visible;
+            }
             ProgBar.Value = args.Progress;
-            ProgBar.IsIndeterminate = false;
+            if (ProgBar.IsIndeterminate)
+            {
+                ProgBar.IsIndeterminate = false;
+            }
         }
     }
 

@@ -16,7 +16,7 @@ namespace Nickvision.Parabolic.WinUI.Helpers;
 public static class GlassThemeHelper
 {
     private static IConfigurationService? _configurationService;
-    private static bool _fallbackUseModernLayout = true;
+    private static bool _fallbackUseModernLayout = false;
 
     public static event EventHandler<bool>? LayoutModeChanged;
 
@@ -43,7 +43,7 @@ public static class GlassThemeHelper
             }
             catch
             {
-                // Ignore migration errors and use configured/default Modern layout.
+                // Ignore migration errors and use configured/default Classic layout.
             }
         }
         _fallbackUseModernLayout = configurationService.UseModernLayout;

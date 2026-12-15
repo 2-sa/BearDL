@@ -19,6 +19,8 @@ concurrency:
 jobs:
   plugins:
     uses: ./.github/workflows/plugins.yml
+    with:
+      windows_only: ${{ inputs.windows_only }}
 
   version:
     runs-on: ubuntu-latest

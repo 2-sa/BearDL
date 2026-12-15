@@ -1,6 +1,12 @@
 name: Build and release BearDL
 on:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: 'Build and publish Windows packages only'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -31,18 +37,21 @@ jobs:
       release_version: ${{ needs.version.outputs.version }}
 
   macos:
+    if: ${{ !inputs.windows_only }}
     needs: [version, plugins]
     uses: ./.github/workflows/macos.yml
     with:
       release_version: ${{ needs.version.outputs.version }}
 
   linux:
+    if: ${{ !inputs.windows_only }}
     needs: [version, plugins]
     uses: ./.github/workflows/flatpak.yml
     with:
       release_version: ${{ needs.version.outputs.version }}
 
   release:
+    if: ${{ always() && needs.version.result == 'success' && needs.windows.result == 'success' && (inputs.windows_only || (needs.macos.result == 'success' && needs.linux.result == 'success')) }}
     needs: [version, windows, macos, linux]
     runs-on: ubuntu-latest
     permissions:
@@ -52,6 +61,8 @@ jobs:
         with:
           path: artifacts
       - name: Prepare release assets
+        env:
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: |
           set -euo pipefail
           mkdir release
@@ -59,18 +70,32 @@ jobs:
           for arch in x64 arm64; do
             (cd "artifacts/BearDLPortable-$arch" && zip -qr "../../release/BearDLPortable-$arch.zip" .)
           done
-          for file in BearDLSetup-x64.exe BearDLSetup-arm64.exe BearDLPortable-x64.zip BearDLPortable-arm64.zip BearDL-macOS-arm64.zip BearDL-macOS-arm64.dmg BearDL-linux-x86_64.flatpak BearDL-linux-aarch64.flatpak; do
+          required_files="BearDLSetup-x64.exe BearDLSetup-arm64.exe BearDLPortable-x64.zip BearDLPortable-arm64.zip"
+          if [ "$WINDOWS_ONLY" != "true" ]; then
+            required_files="$required_files BearDL-macOS-arm64.zip BearDL-macOS-arm64.dmg BearDL-linux-x86_64.flatpak BearDL-linux-aarch64.flatpak"
+          fi
+          for file in $required_files; do
             test -s "release/$file"
           done
-          (cd release && sha256sum *.exe *.zip *.dmg *.flatpak > SHA256SUMS.txt)
+          (cd release && shopt -s nullglob && sha256sum *.exe *.zip *.dmg *.flatpak > SHA256SUMS.txt)
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: |
           set -euo pipefail
-          cat > notes.md <<'EOF'
+          if [ "$WINDOWS_ONLY" = "true" ]; then
+            cat > notes.md <<'EOF'
+          BearDL Windows update release.
+
+          - Windows: x64/ARM64 installers and portable ZIPs.
+          - Classic layout is now the default, with updated BearDL app logo and WinUI performance optimizations.
+          - SHA256SUMS.txt contains checksums for all packages.
+          EOF
+          else
+            cat > notes.md <<'EOF'
           BearDL builds for Windows, macOS, and Linux from the same source commit.
 
           - Windows: x64/ARM64 installers and portable ZIPs.
@@ -81,6 +106,7 @@ jobs:
 
           CI build success does not replace visual or download testing on each platform.
           EOF
+          fi
           if gh release view "$VERSION" >/dev/null 2>&1; then
             tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)
             test "$tag_sha" = "$GITHUB_SHA"

@@ -432,28 +432,74 @@
                                     </Grid.RowDefinitions>
 
                                     <Grid x:Name="SimplifiedUrlHost" Grid.Row="0" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Center" Padding="24,16,24,12">
-                                        <Border MaxWidth="640" HorizontalAlignment="Stretch" Style="{StaticResource PageSurfaceStyle}" Padding="12">
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
+                                        <StackPanel x:Name="SimplifiedUrlStack" MaxWidth="560" HorizontalAlignment="Stretch" Spacing="10">
+                                            <Border x:Name="SimplifiedUrlBar"
+                                                    Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="10"
+                                                    Padding="6,4"
+                                                    MinHeight="44">
+                                                <Grid ColumnSpacing="4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
 
-                                                <TextBox x:Name="TxtSimplifiedUrl" Grid.Column="0" Style="{StaticResource PageTextBoxStyle}" FlowDirection="LeftToRight" KeyDown="TxtSimplifiedUrl_KeyDown" TextChanged="TxtSimplifiedUrl_TextChanged"/>
+                                                    <TextBox x:Name="TxtSimplifiedUrl"
+                                                             Grid.Column="0"
+                                                             FlowDirection="LeftToRight"
+                                                             BorderThickness="0"
+                                                             Background="Transparent"
+                                                             VerticalAlignment="Center"
+                                                             Padding="8,6"
+                                                             KeyDown="TxtSimplifiedUrl_KeyDown"
+                                                             TextChanged="TxtSimplifiedUrl_TextChanged">
+                                                        <TextBox.Resources>
+                                                            <SolidColorBrush x:Key="TextControlBackground" Color="Transparent"/>
+                                                            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
+                                                            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
+                                                            <Thickness x:Key="TextControlBorderThickness">0</Thickness>
+                                                            <Thickness x:Key="TextControlBorderThicknessFocused">0</Thickness>
+                                                        </TextBox.Resources>
+                                                    </TextBox>
 
-                                                <Button x:Name="BtnSimplifiedPaste" Grid.Column="1" Click="SimplifiedPaste_Click">
-                                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE77F;"/>
-                                                </Button>
+                                                    <Button x:Name="BtnSimplifiedPaste"
+                                                            Grid.Column="1"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Padding="10,6"
+                                                            CornerRadius="7"
+                                                            VerticalAlignment="Center"
+                                                            Click="SimplifiedPaste_Click">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="13" Glyph="&#xE77F;"/>
+                                                            <TextBlock x:Name="LblSimplifiedPaste" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
 
-                                                <Button x:Name="BtnSimplifiedDownload" Grid.Column="2" Style="{StaticResource BearPrimaryActionButtonStyle}" IsEnabled="False" Click="SimplifiedDownload_Click">
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE896;"/>
-                                                        <TextBlock x:Name="LblSimplifiedDownload" VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </Button>
-                                            </Grid>
-                                        </Border>
+                                                    <Button x:Name="BtnSimplifiedDownload"
+                                                            Grid.Column="2"
+                                                            Style="{StaticResource BearPrimaryActionButtonStyle}"
+                                                            Padding="14,6"
+                                                            CornerRadius="7"
+                                                            VerticalAlignment="Center"
+                                                            IsEnabled="False"
+                                                            Click="SimplifiedDownload_Click">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="13" Glyph="&#xE896;"/>
+                                                            <TextBlock x:Name="LblSimplifiedDownload" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+
+                                            <StackPanel x:Name="SimplifiedSaveFolderHint" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6" Opacity="0.65">
+                                                <TextBlock x:Name="LblSimplifiedSaveFolderPrefix" Style="{ThemeResource CaptionTextBlockStyle}"/>
+                                                <TextBlock x:Name="LblSimplifiedSaveFolderPath" Style="{ThemeResource CaptionTextBlockStyle}" FlowDirection="LeftToRight" TextTrimming="CharacterEllipsis" MaxWidth="420"/>
+                                            </StackPanel>
+                                        </StackPanel>
                                     </Grid>
 
                                     <ScrollViewer x:Name="ScrollDownloads" Grid.Row="1" FlowDirection="LeftToRight" Padding="0" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" parabolic:ScrollViewportHelper.ConstrainContentWidth="True">

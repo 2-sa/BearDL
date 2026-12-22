@@ -171,7 +171,10 @@ public sealed partial class MainWindow : Window
         TxtSimplifiedUrl.PlaceholderText = _translationService._("Enter media url here");
         ToolTipService.SetToolTip(BtnSimplifiedPaste, _translationService._("Paste"));
         AutomationProperties.SetName(BtnSimplifiedPaste, _translationService._("Paste"));
+        LblSimplifiedPaste.Text = _translationService._("Paste");
         LblSimplifiedDownload.Text = _translationService._("Download");
+        LblSimplifiedSaveFolderPrefix.Text = $"{_translationService._("Save Folder")}:";
+        LblSimplifiedSaveFolderPath.Text = _controller.SaveFolder;
         DlgCredential.Title = _translationService._("Credential Required");
         TxtCredentialUsername.PlaceholderText = _translationService._("Enter username here");
         TxtCredentialPassword.PlaceholderText = _translationService._("Enter password here");
@@ -376,12 +379,13 @@ public sealed partial class MainWindow : Window
         {
             DispatcherQueue.TryEnqueue(ApplyTheme);
         }
-        else if (args.ChangedPropertyName is "FastDownload" or "SimplifiedMode")
+        else if (args.ChangedPropertyName is "FastDownload" or "SimplifiedMode" or "SaveFolder" or "PreviousSaveFolder")
         {
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (!_isClosed)
                 {
+                    LblSimplifiedSaveFolderPath.Text = _controller.SaveFolder;
                     ApplySimplifiedModeLayout();
                 }
             });
@@ -406,14 +410,19 @@ public sealed partial class MainWindow : Window
                 ViewStack.SelectedIndex = (int)Pages.Downloads;
             }
             SimplifiedUrlHost.Visibility = Visibility.Visible;
+            LblSimplifiedSaveFolderPath.Text = _controller.SaveFolder;
             if (_downloadRows.Count == 0)
             {
+                SimplifiedUrlStack.MaxWidth = 560;
+                SimplifiedSaveFolderHint.Visibility = Visibility.Visible;
                 SimplifiedBarRow.Height = new GridLength(1, GridUnitType.Star);
                 DownloadsListRow.Height = new GridLength(0);
                 ScrollDownloads.Visibility = Visibility.Collapsed;
             }
             else
             {
+                SimplifiedUrlStack.MaxWidth = 640;
+                SimplifiedSaveFolderHint.Visibility = Visibility.Collapsed;
                 SimplifiedBarRow.Height = GridLength.Auto;
                 DownloadsListRow.Height = new GridLength(1, GridUnitType.Star);
                 ScrollDownloads.Visibility = Visibility.Visible;
@@ -748,7 +757,10 @@ public sealed partial class MainWindow : Window
             if (tag is "0" or "1" or "2" or "3" or "4")
             {
                 _lastDownloadsNavItem = selectedItem;
-                TitleBar.IsBackButtonVisible = false;
+                if (ViewStack.SelectedIndex != (int)Pages.Custom)
+                {
+                    TitleBar.IsBackButtonVisible = false;
+                }
             }
         }
         // NavigationView can raise SelectionChanged during its own measure pass (initial

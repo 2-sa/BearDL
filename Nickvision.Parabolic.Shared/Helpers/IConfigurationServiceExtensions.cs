@@ -29,6 +29,13 @@ public static class IConfigurationServiceExtensions
             set => configurationService.Set("FastDownload", value);
         }
 
+        public bool SimplifiedMode
+        {
+            get => configurationService.Get("SimplifiedMode", false);
+
+            set => configurationService.Set("SimplifiedMode", value);
+        }
+
         public bool WarnBeforeDuplicateDownload
         {
             get => configurationService.Get("WarnBeforeDuplicateDownload", true);
@@ -329,6 +336,20 @@ public static class IConfigurationServiceExtensions
             set => configurationService.Set("PostprocessingArguments", value, ApplicationJsonContext.Default.ListPostProcessorArgument);
         }
 
+        public bool KeepOriginalAudioWithPreferred
+        {
+            get => configurationService.Get("KeepOriginalAudioWithPreferred", true);
+
+            set => configurationService.Set("KeepOriginalAudioWithPreferred", value);
+        }
+
+        public string PreferredAudioLanguage
+        {
+            get => configurationService.Get("PreferredAudioLanguage", string.Empty);
+
+            set => configurationService.Set("PreferredAudioLanguage", value);
+        }
+
         public AudioCodec PreferredAudioCodec
         {
             get => configurationService.Get("PreferredAudioCodec", AudioCodec.Any);
@@ -341,6 +362,13 @@ public static class IConfigurationServiceExtensions
             get => configurationService.Get("PreferredFrameRate", FrameRate.Any);
 
             set => configurationService.Set("PreferredFrameRate", value);
+        }
+
+        public string PreferredSubtitleLanguage
+        {
+            get => configurationService.Get("PreferredSubtitleLanguage", string.Empty);
+
+            set => configurationService.Set("PreferredSubtitleLanguage", value);
         }
 
         public SubtitleFormat PreferredSubtitleFormat
@@ -416,7 +444,7 @@ public static class IConfigurationServiceExtensions
 
         public bool TranslateMetadataAndChapters
         {
-            get => configurationService.Get("TranslateMetadataAndChapters", true);
+            get => configurationService.Get("TranslateMetadataAndChapters", false);
 
             set => configurationService.Set("TranslateMetadataAndChapters", value);
         }
@@ -433,13 +461,6 @@ public static class IConfigurationServiceExtensions
             get => configurationService.Get("UseAria", false);
 
             set => configurationService.Set("UseAria", value);
-        }
-
-        public bool UseModernLayout
-        {
-            get => configurationService.Get("UseModernLayout", false);
-
-            set => configurationService.Set("UseModernLayout", value);
         }
 
         public bool UsePartFiles

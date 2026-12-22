@@ -358,53 +358,80 @@ public class YtdlpExecutableService : DependencyExecutableService, IYtdlpExecuta
                 arguments.Add(downloadOptions.Credential.Password);
             }
         }
-        if (downloadOptions.FileType.IsAudio)
+        var hasDualAudio = downloadOptions.SecondaryAudioFormat is not null
+            && downloadOptions.AudioFormat is not null
+            && downloadOptions.AudioFormat != Format.NoneAudio
+            && downloadOptions.SecondaryAudioFormat != Format.NoneAudio
+            && !string.Equals(downloadOptions.AudioFormat.Id, downloadOptions.SecondaryAudioFormat.Id, StringComparison.Ordinal)
+            && downloadOptions.FileType.IsVideo;
+        var effectiveFileType = hasDualAudio && downloadOptions.FileType != MediaFileType.MKV && downloadOptions.FileType != MediaFileType.WEBM
+            ? MediaFileType.MKV
+            : downloadOptions.FileType;
+        if (effectiveFileType.IsAudio)
         {
             arguments.Add("--extract-audio");
             arguments.Add("--audio-quality");
             arguments.Add("0");
-            if (!downloadOptions.FileType.IsGeneric)
+            if (!effectiveFileType.IsGeneric)
             {
                 arguments.Add("--audio-format");
-                if (downloadOptions.FileType == MediaFileType.OGG)
+                if (effectiveFileType == MediaFileType.OGG)
                 {
                     arguments.Add("vorbis");
                 }
                 else
                 {
-                    arguments.Add(downloadOptions.FileType.ToString().ToLower());
+                    arguments.Add(effectiveFileType.ToString().ToLower());
                 }
             }
         }
-        else if (downloadOptions.FileType.IsVideo && !downloadOptions.FileType.IsGeneric)
+        else if (effectiveFileType.IsVideo && !effectiveFileType.IsGeneric)
         {
             arguments.Add("--remux-video");
-            arguments.Add(downloadOptions.FileType.ToString().ToLower());
-            if (downloadOptions.FileType.ShouldRecode)
+            arguments.Add(effectiveFileType.ToString().ToLower());
+            if (effectiveFileType.ShouldRecode)
             {
                 arguments.Add("--recode-video");
-                arguments.Add(downloadOptions.FileType.ToString().ToLower());
+                arguments.Add(effectiveFileType.ToString().ToLower());
             }
         }
         var formatString = string.Empty;
         var audioSelector = string.Empty;
         var audioHandled = false;
-        var avoidOpus = !downloadOptions.UseBestQuality && OperatingSystem.IsWindows() && downloadOptions.Url.Host.Contains("youtube") && _configurationService.PreferredAudioCodec == AudioCodec.Any && downloadOptions.FileType != MediaFileType.WEBM;
+        var avoidOpus = !downloadOptions.UseBestQuality && OperatingSystem.IsWindows() && downloadOptions.Url.Host.Contains("youtube") && _configurationService.PreferredAudioCodec == AudioCodec.Any && effectiveFileType != MediaFileType.WEBM;
+        var preferOriginalFallback = string.IsNullOrEmpty(_configurationService.PreferredAudioLanguage);
+        if (hasDualAudio)
+        {
+            arguments.Add("--audio-multistreams");
+            arguments.Add("--postprocessor-args");
+            arguments.Add("Merger+ffmpeg:-disposition:a:0 default -disposition:a:1 0");
+        }
         if (downloadOptions.AudioFormat is not null && downloadOptions.AudioFormat != Format.NoneAudio)
         {
-            audioSelector = downloadOptions.AudioFormat switch
+            if (hasDualAudio)
             {
-                var f when f == Format.BestAudio => avoidOpus ? "(bestaudio[acodec!=opus]/bestaudio)" : "bestaudio",
-                var f when f == Format.WorstAudio => "worstaudio",
-                _ => downloadOptions.AudioFormat.Id
-            };
+                audioSelector = $"{downloadOptions.AudioFormat.Id}+{downloadOptions.SecondaryAudioFormat!.Id}";
+            }
+            else
+            {
+                audioSelector = downloadOptions.AudioFormat switch
+                {
+                    var f when f == Format.BestAudio => preferOriginalFallback
+                        ? MediaLanguageResolver.BuildOriginalBestAudioFallbackSelector(avoidOpus)
+                        : (avoidOpus ? "(bestaudio[acodec!=opus]/bestaudio)" : "bestaudio"),
+                    var f when f == Format.WorstAudio => "worstaudio",
+                    _ => downloadOptions.AudioFormat.Id
+                };
+            }
         }
-        if (downloadOptions.AudioBitrate.HasValue)
+        if (downloadOptions.AudioBitrate.HasValue && !hasDualAudio)
         {
             var noOpus = avoidOpus ? "[acodec!=opus]" : string.Empty;
             audioSelector = downloadOptions.AudioBitrate.Value switch
             {
-                var b when b == double.MaxValue => avoidOpus ? "(bestaudio[acodec!=opus]/bestaudio)" : "bestaudio",
+                var b when b == double.MaxValue => preferOriginalFallback
+                    ? MediaLanguageResolver.BuildOriginalBestAudioFallbackSelector(avoidOpus)
+                    : (avoidOpus ? "(bestaudio[acodec!=opus]/bestaudio)" : "bestaudio"),
                 var b when b == -1.0 => "worstaudio",
                 _ => $"(bestaudio[abr={downloadOptions.AudioBitrate.Value}]{noOpus}/bestaudio[abr<={downloadOptions.AudioBitrate.Value}]{noOpus}/bestaudio)"
             };
@@ -515,7 +542,7 @@ public class YtdlpExecutableService : DependencyExecutableService, IYtdlpExecuta
                 SubtitleFormat.LRC => "lrc",
                 _ => "vtt"
             });
-            if (_configurationService.EmbedSubtitles && downloadOptions.FileType.GetSupportsSubtitleFormat(_configurationService.PreferredSubtitleFormat))
+            if (_configurationService.EmbedSubtitles && effectiveFileType.GetSupportsSubtitleFormat(_configurationService.PreferredSubtitleFormat))
             {
                 arguments.Add("--embed-subs");
                 arguments.Add("--compat-options");

@@ -93,6 +93,12 @@ public class MainWindowController
         set => _configurationService.PreviousSaveFolder = value;
     }
 
+    public bool FastDownload => _configurationService.FastDownload;
+
+    public bool SimplifiedMode => _configurationService.SimplifiedMode;
+
+    public bool IsSimplifiedModeActive => _configurationService.FastDownload && _configurationService.SimplifiedMode;
+
     public bool ShowDisclaimerOnStartup
     {
         get => _configurationService.ShowDisclaimerOnStartup;

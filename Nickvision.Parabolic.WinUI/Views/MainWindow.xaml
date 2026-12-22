@@ -316,7 +316,7 @@
                                     </Button.Content>
                                 </Button>
 
-                                <CommandBar Grid.Column="2" DefaultLabelPosition="Right">
+                                <CommandBar Grid.Column="2" DefaultLabelPosition="Collapsed">
                                     <CommandBar.PrimaryCommands>
                                         <AppBarButton x:Name="BtnStopAllRemaining" Click="StopAllRemaining">
                                             <AppBarButton.Icon>
@@ -354,8 +354,7 @@
                             <NavigationView x:Name="NavViewDownloads" Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                             IsPaneToggleButtonVisible="False" IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
                                             PaneDisplayMode="Left" OpenPaneLength="176"
-                                            SelectionChanged="NavViewDownloads_SelectionChanged"
-                                            ItemInvoked="NavViewDownloads_ItemInvoked">
+                                            SelectionChanged="NavViewDownloads_SelectionChanged">
                                 <NavigationView.Resources>
                                     <ResourceDictionary>
                                         <ResourceDictionary.ThemeDictionaries>
@@ -426,208 +425,38 @@
                                     </NavigationViewItem>
                                 </NavigationView.MenuItems>
 
-                                <NavigationView.FooterMenuItems>
-                                    <NavigationViewItem x:Name="NavSaveFolder" Tag="SaveFolder" SelectsOnInvoked="False" Visibility="Collapsed">
-                                        <NavigationViewItem.Icon>
-                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE8B7;"/>
-                                        </NavigationViewItem.Icon>
-                                    </NavigationViewItem>
-
-                                    <NavigationViewItemSeparator x:Name="NavFooterSeparator" Visibility="Collapsed"/>
-
-                                    <NavigationViewItem x:Name="NavHistory" Tag="History" SelectsOnInvoked="False" Visibility="Collapsed">
-                                        <NavigationViewItem.Icon>
-                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE81C;"/>
-                                        </NavigationViewItem.Icon>
-                                    </NavigationViewItem>
-
-                                    <NavigationViewItem x:Name="NavKeyring" Tag="Keyring" SelectsOnInvoked="False" Visibility="Collapsed">
-                                        <NavigationViewItem.Icon>
-                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE72E;"/>
-                                        </NavigationViewItem.Icon>
-                                    </NavigationViewItem>
-
-                                    <NavigationViewItem x:Name="NavSettings" Tag="Settings" SelectsOnInvoked="False" Visibility="Collapsed">
-                                        <NavigationViewItem.Icon>
-                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE713;"/>
-                                        </NavigationViewItem.Icon>
-                                    </NavigationViewItem>
-
-                                    <NavigationViewItem x:Name="NavAbout" Tag="Help" SelectsOnInvoked="False" Visibility="Collapsed">
-                                        <NavigationViewItem.Icon>
-                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE897;"/>
-                                        </NavigationViewItem.Icon>
-
-                                        <FlyoutBase.AttachedFlyout>
-                                            <MenuFlyout x:Name="FlyoutHelp" Placement="RightEdgeAlignedBottom">
-                                                <MenuFlyoutItem x:Name="MenuPopupCheckForUpdates" Click="CheckForUpdates">
-                                                    <MenuFlyoutItem.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xF0C5;"/>
-                                                    </MenuFlyoutItem.Icon>
-                                                </MenuFlyoutItem>
-
-                                                <MenuFlyoutSeparator/>
-
-                                                <MenuFlyoutItem x:Name="MenuPopupGitHubRepo" Click="GitHubRepo">
-                                                    <MenuFlyoutItem.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8F1;"/>
-                                                    </MenuFlyoutItem.Icon>
-                                                </MenuFlyoutItem>
-
-                                                <MenuFlyoutItem x:Name="MenuPopupReportABug" Click="ReportABug">
-                                                    <MenuFlyoutItem.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xEBE8;"/>
-                                                    </MenuFlyoutItem.Icon>
-                                                </MenuFlyoutItem>
-
-                                                <MenuFlyoutItem x:Name="MenuPopupDiscussions" Click="Discussions">
-                                                    <MenuFlyoutItem.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8F2;"/>
-                                                    </MenuFlyoutItem.Icon>
-                                                </MenuFlyoutItem>
-
-                                                <MenuFlyoutSeparator/>
-
-                                                <MenuFlyoutItem x:Name="MenuPopupAbout" Click="About">
-                                                    <MenuFlyoutItem.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE946;"/>
-                                                    </MenuFlyoutItem.Icon>
-                                                </MenuFlyoutItem>
-                                            </MenuFlyout>
-                                        </FlyoutBase.AttachedFlyout>
-                                    </NavigationViewItem>
-                                </NavigationView.FooterMenuItems>
-
-                                <Grid x:Name="WorkspaceDownloadsGrid" Background="Transparent" AllowDrop="True" DragOver="Workspace_DragOver" Drop="Workspace_Drop">
+                                <Grid x:Name="WorkspaceDownloadsGrid" Background="Transparent">
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
+                                        <RowDefinition x:Name="SimplifiedBarRow" Height="Auto"/>
+                                        <RowDefinition x:Name="DownloadsListRow" Height="*"/>
                                     </Grid.RowDefinitions>
 
-                                    <!-- Single Modern URL Command Bar (Modern Layout Only) -->
-                                    <Border x:Name="QuickUrlCard" Grid.Row="0" Margin="16,10,16,4" Padding="8" CornerRadius="12" Visibility="Collapsed"
-                                            Background="{ThemeResource BearCardBrush}"
-                                            BorderBrush="{ThemeResource BearCardBorderBrush}" BorderThickness="1">
-                                        <Grid ColumnSpacing="6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
+                                    <Grid x:Name="SimplifiedUrlHost" Grid.Row="0" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Center" Padding="24,16,24,12">
+                                        <Border MaxWidth="640" HorizontalAlignment="Stretch" Style="{StaticResource PageSurfaceStyle}" Padding="12">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
 
-                                            <FontIcon Grid.Column="0" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE71B;" FontSize="15" Margin="8,0,2,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                                <TextBox x:Name="TxtSimplifiedUrl" Grid.Column="0" Style="{StaticResource PageTextBoxStyle}" FlowDirection="LeftToRight" KeyDown="TxtSimplifiedUrl_KeyDown" TextChanged="TxtSimplifiedUrl_TextChanged"/>
 
-                                            <TextBox x:Name="TxtQuickUrl" Grid.Column="1" FlowDirection="LeftToRight" Height="36" VerticalContentAlignment="Center" CornerRadius="8" BorderThickness="0" Background="Transparent"
-                                                     TextChanged="TxtQuickUrl_TextChanged" KeyDown="TxtQuickUrl_KeyDown"/>
+                                                <Button x:Name="BtnSimplifiedPaste" Grid.Column="1" Click="SimplifiedPaste_Click">
+                                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE77F;"/>
+                                                </Button>
 
-                                            <Button x:Name="BtnQuickClear" Grid.Column="2" Style="{StaticResource IconActionStyle}" Background="Transparent" BorderThickness="0" Visibility="Collapsed" Click="QuickClear_Click">
-                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="14" Glyph="&#xE711;"/>
-                                            </Button>
-
-                                            <Button x:Name="BtnQuickPaste" Grid.Column="3" Style="{StaticResource IconActionStyle}" Background="Transparent" BorderThickness="0" Click="QuickPaste_Click">
-                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="15" Glyph="&#xE77F;"/>
-                                            </Button>
-
-                                            <Button x:Name="BtnQuickCustomize" Grid.Column="4" Style="{StaticResource PageActionStyle}"
-                                                    IsEnabled="False" Click="QuickCustomize_Click">
-                                                <Button.Content>
+                                                <Button x:Name="BtnSimplifiedDownload" Grid.Column="2" Style="{StaticResource BearPrimaryActionButtonStyle}" IsEnabled="False" Click="SimplifiedDownload_Click">
                                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="13" Glyph="&#xE9E9;"/>
-                                                        <TextBlock VerticalAlignment="Center" x:Name="LblQuickCustomize" FontWeight="Medium"/>
+                                                        <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE896;"/>
+                                                        <TextBlock x:Name="LblSimplifiedDownload" VerticalAlignment="Center"/>
                                                     </StackPanel>
-                                                </Button.Content>
-                                            </Button>
-
-                                            <Button x:Name="BtnQuickDownload" Grid.Column="5"
-                                                    Style="{StaticResource BearPrimaryActionButtonStyle}" IsEnabled="False" Click="QuickDownload_Click">
-                                                <Button.Content>
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="13" Glyph="&#xE896;"/>
-                                                        <TextBlock VerticalAlignment="Center" x:Name="LblQuickDownload" FontWeight="SemiBold"/>
-                                                    </StackPanel>
-                                                </Button.Content>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Clipboard link suggestion (Modern Layout Only, shown when the clipboard holds a URL) -->
-                                    <Border x:Name="ClipboardSuggestion" Grid.Row="1" Margin="16,4,16,4" Padding="12,8" CornerRadius="12" Visibility="Collapsed"
-                                            Background="{ThemeResource BearAccentSubtleBrush}"
-                                            BorderBrush="{ThemeResource BearAccentSubtleBorderBrush}" BorderThickness="1">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-
-                                            <FontIcon Grid.Column="0" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE77F;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource BearAccentForegroundBrush}"/>
-
-                                            <TextBlock x:Name="LblClipboardPrompt" Grid.Column="1" VerticalAlignment="Center"/>
-
-                                            <TextBlock x:Name="LblClipboardUrl" Grid.Column="2" FlowDirection="LeftToRight" HorizontalAlignment="Left" VerticalAlignment="Center" FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis" MaxLines="1" Foreground="{ThemeResource BearAccentForegroundBrush}"/>
-
-                                            <Button x:Name="BtnClipboardUse" Grid.Column="3" Style="{StaticResource BearPrimaryActionButtonStyle}" MinHeight="30" Padding="12,4" Click="ClipboardUse_Click">
-                                                <TextBlock x:Name="LblClipboardUse" FontWeight="SemiBold"/>
-                                            </Button>
-
-                                            <Button x:Name="BtnClipboardDismiss" Grid.Column="4" Style="{StaticResource IconActionStyle}" Background="Transparent" BorderThickness="0" Click="ClipboardDismiss_Click">
-                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE711;" FontSize="12"/>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Section header: current filter + count, batch actions only when they apply (Modern Layout Only) -->
-                                    <Grid x:Name="ModernDownloadsToolbar" Grid.Row="2" Margin="16,8,16,4" ColumnSpacing="8" Visibility="Collapsed">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <TextBlock x:Name="LblModernSectionTitle" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="LblModernSectionCount" Style="{StaticResource BearTabularTextStyle}" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                                        </StackPanel>
-
-                                        <CommandBar x:Name="CmdBarModernActions" Grid.Column="1" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True"
-                                                    Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed">
-                                            <CommandBar.PrimaryCommands>
-                                                <AppBarButton x:Name="BtnModernStopAllRemaining" Visibility="Collapsed" Click="StopAllRemaining">
-                                                    <AppBarButton.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE71A;"/>
-                                                    </AppBarButton.Icon>
-                                                </AppBarButton>
-
-                                                <AppBarButton x:Name="BtnModernRetryAllFailed" Visibility="Collapsed" Click="RetryAllFailed">
-                                                    <AppBarButton.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;"/>
-                                                    </AppBarButton.Icon>
-                                                </AppBarButton>
-
-                                                <AppBarButton x:Name="BtnModernClearAllQueued" Visibility="Collapsed" Click="ClearAllQueued">
-                                                    <AppBarButton.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE894;"/>
-                                                    </AppBarButton.Icon>
-                                                </AppBarButton>
-
-                                                <AppBarButton x:Name="BtnModernClearAllCompleted" Visibility="Collapsed" Click="ClearAllCompleted">
-                                                    <AppBarButton.Icon>
-                                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE74D;"/>
-                                                    </AppBarButton.Icon>
-                                                </AppBarButton>
-                                            </CommandBar.PrimaryCommands>
-                                        </CommandBar>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
                                     </Grid>
 
-                                    <ScrollViewer x:Name="ScrollDownloads" Grid.Row="3" FlowDirection="LeftToRight" Padding="0" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" parabolic:ScrollViewportHelper.ConstrainContentWidth="True">
+                                    <ScrollViewer x:Name="ScrollDownloads" Grid.Row="1" FlowDirection="LeftToRight" Padding="0" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" parabolic:ScrollViewportHelper.ConstrainContentWidth="True">
                                         <nickvision:ViewStack x:Name="ViewStackDownloads" FlowDirection="{Binding FlowDirection, ElementName=MainGrid}">
                                             <nickvision:ViewStack.Pages>
                                                 <nickvision:StatusPage x:Name="StatusNoneDownloads" Glyph="&#xE896;">
@@ -652,62 +481,6 @@
                                             </nickvision:ViewStack.Pages>
                                         </nickvision:ViewStack>
                                     </ScrollViewer>
-
-                                    <!-- Empty state with start hints (Modern Layout Only, shown when there are no downloads at all) -->
-                                    <Grid x:Name="ModernEmptyState" Grid.Row="3" Margin="16,4,16,12" Visibility="Collapsed">
-                                        <Border Style="{StaticResource PageSurfaceStyle}" CornerRadius="16" Padding="24,20" MaxWidth="540" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <StackPanel HorizontalAlignment="Center" Spacing="6">
-                                                <Image Source="/Assets/BearDL-Logo.png" Width="60" Height="60" HorizontalAlignment="Center" FlowDirection="LeftToRight"/>
-
-                                                <TextBlock x:Name="LblEmptyTitle" Margin="0,4,0,0" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center"/>
-                                                <TextBlock x:Name="LblEmptySubtitle" Style="{StaticResource SupportingTextStyle}" HorizontalAlignment="Center" TextAlignment="Center"/>
-
-                                                <Grid Margin="0,12,0,0" ColumnSpacing="10">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-
-                                                    <Border Grid.Column="0" Style="{StaticResource InsetSurfaceStyle}" CornerRadius="10" Padding="10">
-                                                        <StackPanel Spacing="6">
-                                                            <Border HorizontalAlignment="Center" Padding="8,2" CornerRadius="6"
-                                                                    Background="{ThemeResource BearAccentSubtleBrush}"
-                                                                    BorderBrush="{ThemeResource BearAccentSubtleBorderBrush}" BorderThickness="1">
-                                                                <TextBlock Text="Ctrl+V" FontFamily="Consolas" FontWeight="SemiBold" FlowDirection="LeftToRight" Foreground="{ThemeResource BearAccentForegroundBrush}"/>
-                                                            </Border>
-                                                            <TextBlock x:Name="LblHintPaste" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="WrapWholeWords"/>
-                                                        </StackPanel>
-                                                    </Border>
-
-                                                    <Border Grid.Column="1" Style="{StaticResource InsetSurfaceStyle}" CornerRadius="10" Padding="10">
-                                                        <StackPanel Spacing="6">
-                                                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7C9;" FontSize="20" HorizontalAlignment="Center" Foreground="{ThemeResource BearAccentForegroundBrush}"/>
-                                                            <TextBlock x:Name="LblHintDrag" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="WrapWholeWords"/>
-                                                        </StackPanel>
-                                                    </Border>
-
-                                                    <Border Grid.Column="2" Style="{StaticResource InsetSurfaceStyle}" CornerRadius="10" Padding="10">
-                                                        <StackPanel Spacing="6">
-                                                            <Border HorizontalAlignment="Center" Padding="8,2" CornerRadius="6"
-                                                                    Background="{ThemeResource BearAccentSubtleBrush}"
-                                                                    BorderBrush="{ThemeResource BearAccentSubtleBorderBrush}" BorderThickness="1">
-                                                                <TextBlock Text="Enter" FontFamily="Consolas" FontWeight="SemiBold" FlowDirection="LeftToRight" Foreground="{ThemeResource BearAccentForegroundBrush}"/>
-                                                            </Border>
-                                                            <TextBlock x:Name="LblHintEnter" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="WrapWholeWords"/>
-                                                        </StackPanel>
-                                                    </Border>
-                                                </Grid>
-
-                                                <Button x:Name="BtnModernEmptyAdd" Style="{StaticResource PageActionStyle}" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="Collapsed" Click="AddDownload">
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <FontIcon VerticalAlignment="Center" FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="14" Glyph="&#xE710;"/>
-                                                        <TextBlock VerticalAlignment="Center" x:Name="LblModernEmptyAddDownload"/>
-                                                    </StackPanel>
-                                                </Button>
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
                                 </Grid>
                             </NavigationView>
                         </Grid>

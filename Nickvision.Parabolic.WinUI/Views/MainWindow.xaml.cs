@@ -51,7 +51,6 @@ public sealed partial class MainWindow : Window
     private readonly List<int> _downloadOrder = new();
     private readonly ObservableCollection<DownloadRow> _visibleDownloadRows = new();
     private readonly DispatcherQueueTimer _notificationTimer;
-    private readonly DispatcherQueueTimer _clipboardDebounceTimer;
     private readonly List<RectInt32> _titleBarInputRegions = new(8);
     private bool _titleBarUpdateQueued;
     private bool _isClosed;
@@ -59,8 +58,6 @@ public sealed partial class MainWindow : Window
     private readonly TaskCompletionSource<bool> _startupReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim _addDialogGate = new(1, 1);
     private readonly CancellationTokenSource _windowClosed = new();
-    private string? _clipboardSuggestedUrl;
-    private string? _clipboardDismissedUrl;
     private NavigationViewItem? _lastDownloadsNavItem;
     private RoutedEventHandler? _notificationClickHandler;
 
@@ -79,10 +76,6 @@ public sealed partial class MainWindow : Window
         _notificationTimer.Interval = TimeSpan.FromSeconds(5);
         _notificationTimer.IsRepeating = false;
         _notificationTimer.Tick += (_, _) => InfoBar.IsOpen = false;
-        _clipboardDebounceTimer = DispatcherQueue.CreateTimer();
-        _clipboardDebounceTimer.Interval = TimeSpan.FromMilliseconds(150);
-        _clipboardDebounceTimer.IsRepeating = false;
-        _clipboardDebounceTimer.Tick += async (_, _) => await RefreshClipboardSuggestionAsync();
         InfoBar.Closed += (_, _) =>
         {
             _notificationTimer.Stop();
@@ -98,10 +91,7 @@ public sealed partial class MainWindow : Window
             _isClosed = true;
             _windowClosed.Cancel();
             _notificationTimer.Stop();
-            _clipboardDebounceTimer.Stop();
-            GlassThemeHelper.LayoutModeChanged -= OnLayoutModeChanged;
         };
-        GlassThemeHelper.LayoutModeChanged += OnLayoutModeChanged;
         _notificationClickHandler = null;
         // Config
         ApplyTheme();
@@ -156,11 +146,6 @@ public sealed partial class MainWindow : Window
         MenuReportABug.Text = _translationService._("Report a Bug");
         MenuDiscussions.Text = _translationService._("Discussions");
         MenuAbout.Text = _translationService._("About {0}", _appInfo.ShortName!);
-        MenuPopupCheckForUpdates.Text = _translationService._("Check for Updates");
-        MenuPopupGitHubRepo.Text = _translationService._("GitHub Repo");
-        MenuPopupReportABug.Text = _translationService._("Report a Bug");
-        MenuPopupDiscussions.Text = _translationService._("Discussions");
-        MenuPopupAbout.Text = _translationService._("About {0}", _appInfo.ShortName!);
         ToolTipService.SetToolTip(BtnPreview, _translationService._("You are running a preview version of {0}", _appInfo.ShortName!));
         LblPreview.Text = _translationService._("Thank you for testing the upcoming features and changes! ❤️");
         LblHomeTitle.Text = _translationService._("Download Media");
@@ -168,37 +153,12 @@ public sealed partial class MainWindow : Window
         LblAddDownload.Text = _translationService._("Add Download");
         LblKeyring.Text = _translationService._("Keyring");
         LblSettings.Text = _translationService._("Settings");
-        NavHistory.Content = _translationService._("History");
-        NavKeyring.Content = _translationService._("Keyring");
-        NavSettings.Content = _translationService._("Settings");
-        NavAbout.Content = _translationService._("Help");
-        TxtQuickUrl.PlaceholderText = _translationService._("Paste a video, audio, or playlist URL");
-        ToolTipService.SetToolTip(BtnQuickPaste, _translationService._("Paste"));
-        AutomationProperties.SetName(BtnQuickPaste, _translationService._("Paste"));
-        ToolTipService.SetToolTip(BtnQuickClear, _translationService._("Clear"));
-        AutomationProperties.SetName(BtnQuickClear, _translationService._("Clear"));
-        LblQuickDownload.Text = _translationService._("Download");
-        ToolTipService.SetToolTip(BtnQuickDownload, _translationService._("Quick Download"));
-        LblQuickCustomize.Text = _translationService._("Customize");
-        ToolTipService.SetToolTip(BtnQuickCustomize, _translationService._("Customize"));
-        LblClipboardPrompt.Text = _translationService._("Link in clipboard:");
-        LblClipboardUse.Text = _translationService._("Download");
-        ToolTipService.SetToolTip(BtnClipboardDismiss, _translationService._("Dismiss"));
-        LblEmptyTitle.Text = _translationService._("Start by pasting a link");
-        LblEmptySubtitle.Text = _translationService._("Supports videos, audio, and entire playlists");
-        LblHintPaste.Text = _translationService._("Paste anywhere");
-        LblHintDrag.Text = _translationService._("Drag a link onto the window");
-        LblHintEnter.Text = _translationService._("Quick download at best quality");
-        LblModernEmptyAddDownload.Text = _translationService._("Add Download");
-        UpdateSaveFolderCue();
         BtnStopAllRemaining.Label = _translationService._("Stop All Remaining");
+        ToolTipService.SetToolTip(BtnStopAllRemaining, BtnStopAllRemaining.Label);
         BtnRetryAllFailed.Label = _translationService._("Retry All Failed");
+        ToolTipService.SetToolTip(BtnRetryAllFailed, BtnRetryAllFailed.Label);
         BtnClearAllQueued.Label = _translationService._("Clear All Queued");
         BtnClearAllCompleted.Label = _translationService._("Clear All Completed");
-        BtnModernStopAllRemaining.Label = _translationService._("Stop All Remaining");
-        BtnModernRetryAllFailed.Label = _translationService._("Retry All Failed");
-        BtnModernClearAllQueued.Label = _translationService._("Clear All Queued");
-        BtnModernClearAllCompleted.Label = _translationService._("Clear All Completed");
         LblDownloadsAddDownload.Text = _translationService._("Add");
         NavDownloadsAll.Content = _translationService._("All");
         NavDownloadsRunning.Content = _translationService._("Running");
@@ -208,40 +168,25 @@ public sealed partial class MainWindow : Window
         StatusNoneDownloads.Title = _translationService._("No Downloads");
         StatusNoneDownloads.Description = _translationService._("There are no downloads of this type");
         LblNoneAddDownload.Text = _translationService._("Add Download");
+        TxtSimplifiedUrl.PlaceholderText = _translationService._("Enter media url here");
+        ToolTipService.SetToolTip(BtnSimplifiedPaste, _translationService._("Paste"));
+        AutomationProperties.SetName(BtnSimplifiedPaste, _translationService._("Paste"));
+        LblSimplifiedDownload.Text = _translationService._("Download");
         DlgCredential.Title = _translationService._("Credential Required");
         TxtCredentialUsername.PlaceholderText = _translationService._("Enter username here");
         TxtCredentialPassword.PlaceholderText = _translationService._("Enter password here");
         DlgCredential.PrimaryButtonText = _translationService._("Submit");
         DlgCredential.CloseButtonText = _translationService._("Cancel");
-        // Modern layout shortcuts: Ctrl+L focuses the link bar, Ctrl+V pastes a link from anywhere.
-        MainGrid.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        var focusUrlAccelerator = new KeyboardAccelerator { Key = VirtualKey.L, Modifiers = VirtualKeyModifiers.Control };
-        focusUrlAccelerator.Invoked += FocusUrlAccelerator_Invoked;
-        MainGrid.KeyboardAccelerators.Add(focusUrlAccelerator);
-        var pasteAccelerator = new KeyboardAccelerator { Key = VirtualKey.V, Modifiers = VirtualKeyModifiers.Control };
-        pasteAccelerator.Invoked += PasteAccelerator_Invoked;
-        MainGrid.KeyboardAccelerators.Add(pasteAccelerator);
-        // Offer a copied link when the user comes back to BearDL or copies while it is focused.
-        Activated += (_, args) =>
-        {
-            if (args.WindowActivationState != WindowActivationState.Deactivated)
-            {
-                ScheduleClipboardRefresh();
-            }
-        };
-        Clipboard.ContentChanged += Clipboard_ContentChanged;
-        Closed += (_, _) => Clipboard.ContentChanged -= Clipboard_ContentChanged;
         _lastDownloadsNavItem = NavDownloadsAll;
-        ApplyLayoutMode(GlassThemeHelper.UseModernLayout, true);
     }
 
     private async void Window_Loaded(object? sender, RoutedEventArgs e)
     {
         DialogQueueHelper.RegisterDispatcher(MainGrid.XamlRoot, DispatcherQueue);
-        ViewStack.SelectedIndex = GlassThemeHelper.UseModernLayout ? (int)Pages.Downloads : (int)Pages.Home;
+        ViewStack.SelectedIndex = _controller.IsSimplifiedModeActive ? (int)Pages.Downloads : (int)Pages.Home;
         ViewStackDownloads.SelectedIndex = 0;
+        ApplySimplifiedModeLayout();
         MenuCheckForUpdates.IsEnabled = false;
-        MenuPopupCheckForUpdates.IsEnabled = false;
         var updatesTask = _controller.CheckForUpdatesAsync(false);
         if (_controller.ShowDisclaimerOnStartup)
         {
@@ -310,7 +255,6 @@ public sealed partial class MainWindow : Window
         finally
         {
             MenuCheckForUpdates.IsEnabled = true;
-            MenuPopupCheckForUpdates.IsEnabled = true;
         }
     }
 
@@ -432,10 +376,115 @@ public sealed partial class MainWindow : Window
         {
             DispatcherQueue.TryEnqueue(ApplyTheme);
         }
-        if (string.IsNullOrEmpty(args.ChangedPropertyName) || args.ChangedPropertyName == "SaveFolder")
+        else if (args.ChangedPropertyName is "FastDownload" or "SimplifiedMode")
         {
-            DispatcherQueue.TryEnqueue(UpdateSaveFolderCue);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_isClosed)
+                {
+                    ApplySimplifiedModeLayout();
+                }
+            });
         }
+    }
+
+    private void ApplySimplifiedModeLayout()
+    {
+        var simplified = _controller.IsSimplifiedModeActive;
+        ClassicDownloadsToolbar.Visibility = simplified ? Visibility.Collapsed : Visibility.Visible;
+        ClassicDownloadsSeparator.Visibility = simplified ? Visibility.Collapsed : Visibility.Visible;
+        NavViewDownloads.IsPaneVisible = !simplified;
+        if (simplified)
+        {
+            _lastDownloadsNavItem = NavDownloadsAll;
+            if (!ReferenceEquals(NavViewDownloads.SelectedItem, NavDownloadsAll))
+            {
+                NavViewDownloads.SelectedItem = NavDownloadsAll;
+            }
+            if (ViewStack.SelectedIndex == (int)Pages.Home)
+            {
+                ViewStack.SelectedIndex = (int)Pages.Downloads;
+            }
+            SimplifiedUrlHost.Visibility = Visibility.Visible;
+            if (_downloadRows.Count == 0)
+            {
+                SimplifiedBarRow.Height = new GridLength(1, GridUnitType.Star);
+                DownloadsListRow.Height = new GridLength(0);
+                ScrollDownloads.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                SimplifiedBarRow.Height = GridLength.Auto;
+                DownloadsListRow.Height = new GridLength(1, GridUnitType.Star);
+                ScrollDownloads.Visibility = Visibility.Visible;
+            }
+        }
+        else
+        {
+            SimplifiedUrlHost.Visibility = Visibility.Collapsed;
+            SimplifiedBarRow.Height = GridLength.Auto;
+            DownloadsListRow.Height = new GridLength(1, GridUnitType.Star);
+            ScrollDownloads.Visibility = Visibility.Visible;
+            if (ViewStack.SelectedIndex == (int)Pages.Downloads && _downloadRows.Count == 0)
+            {
+                ViewStack.SelectedIndex = (int)Pages.Home;
+            }
+        }
+    }
+
+    private void TxtSimplifiedUrl_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        BtnSimplifiedDownload.IsEnabled = !string.IsNullOrWhiteSpace(TxtSimplifiedUrl.Text);
+    }
+
+    private void TxtSimplifiedUrl_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            SubmitSimplifiedDownload();
+        }
+    }
+
+    private async void SimplifiedPaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (Clipboard.GetContent().Contains(StandardDataFormats.Text))
+        {
+            var clipboardText = await Clipboard.GetContent().GetTextAsync();
+            if (clipboardText.TryExtractHttpUri(out var uri))
+            {
+                TxtSimplifiedUrl.Text = uri.ToString();
+            }
+            else if (!string.IsNullOrWhiteSpace(clipboardText))
+            {
+                TxtSimplifiedUrl.Text = clipboardText.Trim();
+            }
+        }
+    }
+
+    private void SimplifiedDownload_Click(object sender, RoutedEventArgs e) => SubmitSimplifiedDownload();
+
+    private void SubmitSimplifiedDownload()
+    {
+        var rawText = TxtSimplifiedUrl.Text.Trim();
+        if (string.IsNullOrEmpty(rawText))
+        {
+            return;
+        }
+        Uri? uri;
+        if (rawText.TryExtractHttpUri(out var extracted))
+        {
+            uri = extracted;
+        }
+        else if (!Uri.TryCreate(rawText, UriKind.Absolute, out uri))
+        {
+            _serviceProvider.GetRequiredService<INotificationService>().Send(new AppNotification(_translationService._("Invalid URL"), NotificationSeverity.Error));
+            return;
+        }
+        TxtSimplifiedUrl.Text = string.Empty;
+        var addController = _serviceProvider.GetRequiredService<AddDownloadDialogController>();
+        addController.ConfirmDuplicateDownloadAsync = message => DialogQueueHelper.ConfirmDuplicateDownloadAsync(MainGrid.XamlRoot, message, _translationService, MainGrid.FlowDirection, MainGrid.ActualTheme);
+        _ = addController.AddFastDownloadsAsync(uri, null, _controller.SaveFolder, true);
     }
 
     private void ApplyTheme()
@@ -578,89 +627,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnLayoutModeChanged(object? sender, bool useModern)
-    {
-        DispatcherQueue.TryEnqueue(() => ApplyLayoutMode(useModern, false));
-    }
-
-    private void ApplyLayoutMode(bool useModern, bool isInitial)
-    {
-        if (useModern)
-        {
-            TopMenuBar.Width = 0;
-            TopMenuBar.Height = 0;
-            TopMenuBar.Opacity = 0;
-            TopMenuBar.IsHitTestVisible = false;
-            TopSeparator.Visibility = Visibility.Collapsed;
-            ClassicDownloadsToolbar.Visibility = Visibility.Collapsed;
-            ClassicDownloadsSeparator.Visibility = Visibility.Collapsed;
-            NavFooterSeparator.Visibility = Visibility.Visible;
-            NavSaveFolder.Visibility = Visibility.Visible;
-            NavHistory.Visibility = Visibility.Visible;
-            NavKeyring.Visibility = Visibility.Visible;
-            NavSettings.Visibility = Visibility.Visible;
-            NavAbout.Visibility = Visibility.Visible;
-            QuickUrlCard.Visibility = Visibility.Visible;
-            UpdateSaveFolderCue();
-            if (!isInitial && ViewStack.SelectedIndex == (int)Pages.Home)
-            {
-                ViewStack.SelectedIndex = (int)Pages.Downloads;
-            }
-            ScheduleClipboardRefresh();
-        }
-        else
-        {
-            TopMenuBar.Width = double.NaN;
-            TopMenuBar.Height = double.NaN;
-            TopMenuBar.Opacity = 1;
-            TopMenuBar.IsHitTestVisible = true;
-            TopSeparator.Visibility = Visibility.Visible;
-            ClassicDownloadsToolbar.Visibility = Visibility.Visible;
-            ClassicDownloadsSeparator.Visibility = Visibility.Visible;
-            NavFooterSeparator.Visibility = Visibility.Collapsed;
-            NavSaveFolder.Visibility = Visibility.Collapsed;
-            NavHistory.Visibility = Visibility.Collapsed;
-            NavKeyring.Visibility = Visibility.Collapsed;
-            NavSettings.Visibility = Visibility.Collapsed;
-            NavAbout.Visibility = Visibility.Collapsed;
-            QuickUrlCard.Visibility = Visibility.Collapsed;
-            ModernDownloadsToolbar.Visibility = Visibility.Collapsed;
-            _clipboardDebounceTimer.Stop();
-            ClipboardSuggestion.Visibility = Visibility.Collapsed;
-            if (!isInitial && ViewStack.SelectedIndex == (int)Pages.Downloads && _downloadRows.Count == 0)
-            {
-                ViewStack.SelectedIndex = (int)Pages.Home;
-            }
-        }
-        UpdateDownloadsList();
-        QueueTitleBarInputRegionUpdate();
-    }
-
-    private void UpdateSaveFolderCue()
-    {
-        var folder = _controller.SaveFolder;
-        var label = _translationService._("Save Folder");
-        NavSaveFolder.Content = label;
-        var tooltip = string.IsNullOrEmpty(folder)
-            ? label
-            : $"{label}: {folder}";
-        ToolTipService.SetToolTip(NavSaveFolder, tooltip);
-        AutomationProperties.SetName(NavSaveFolder, tooltip);
-    }
-
     private void TitleBar_BackRequested(TitleBar sender, object args)
     {
         TitleBar.IsBackButtonVisible = false;
         FrameCustom.Content = null;
-        if (GlassThemeHelper.UseModernLayout)
-        {
-            ViewStack.SelectedIndex = (int)Pages.Downloads;
-            NavViewDownloads.SelectedItem = _lastDownloadsNavItem ?? NavDownloadsAll;
-        }
-        else
-        {
-            ViewStack.SelectedIndex = _downloadRows.Count > 0 ? (int)Pages.Downloads : (int)Pages.Home;
-        }
+        ViewStack.SelectedIndex = _controller.IsSimplifiedModeActive || _downloadRows.Count > 0 ? (int)Pages.Downloads : (int)Pages.Home;
+        ApplySimplifiedModeLayout();
     }
 
     private async void Controller_DownloadAdded(object? sender, DownloadAddedEventArgs e)
@@ -788,297 +760,8 @@ public sealed partial class MainWindow : Window
             {
                 return;
             }
-            if (GlassThemeHelper.UseModernLayout && ViewStack.SelectedIndex != (int)Pages.Downloads && ViewStack.SelectedIndex != (int)Pages.Custom)
-            {
-                ViewStack.SelectedIndex = (int)Pages.Downloads;
-            }
             UpdateDownloadsList();
         });
-    }
-
-    private async void NavViewDownloads_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
-    {
-        var tag = args.InvokedItemContainer?.Tag as string;
-        if (tag == "SaveFolder")
-        {
-            var folder = _controller.SaveFolder;
-            if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
-            {
-                await Launcher.LaunchFolderPathAsync(folder);
-            }
-        }
-        else if (tag == "History")
-        {
-            History(sender, new RoutedEventArgs());
-        }
-        else if (tag == "Keyring")
-        {
-            Keyring(sender, new RoutedEventArgs());
-        }
-        else if (tag == "Settings")
-        {
-            OpenSettingsView();
-        }
-        else if (tag == "Help")
-        {
-            FlyoutHelp.Placement = MainGrid.FlowDirection == FlowDirection.RightToLeft
-                ? Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight
-                : Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedLeft;
-            Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(NavAbout);
-        }
-        else if (tag == "About")
-        {
-            About(sender, new RoutedEventArgs());
-        }
-    }
-
-    private void TxtQuickUrl_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        var text = TxtQuickUrl.Text;
-        BtnQuickClear.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
-        var isValid = text.TryExtractHttpUri(out _);
-        BtnQuickDownload.IsEnabled = isValid;
-        BtnQuickCustomize.IsEnabled = isValid;
-    }
-
-    private async void TxtQuickUrl_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
-    {
-        if (e.Key == VirtualKey.Enter && BtnQuickDownload.IsEnabled)
-        {
-            e.Handled = true;
-            await TriggerQuickDownloadAsync();
-        }
-    }
-
-    private void QuickClear_Click(object sender, RoutedEventArgs e)
-    {
-        TxtQuickUrl.Text = string.Empty;
-        TxtQuickUrl.Focus(FocusState.Programmatic);
-    }
-
-    private async void QuickPaste_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var content = Clipboard.GetContent();
-            if (content.Contains(StandardDataFormats.Text))
-            {
-                var text = (await content.GetTextAsync())?.Trim();
-                if (!string.IsNullOrEmpty(text))
-                {
-                    TxtQuickUrl.Text = text.TryExtractHttpUri(out var uri) ? uri.ToString() : text;
-                    TxtQuickUrl.Focus(FocusState.Programmatic);
-                    TxtQuickUrl.SelectAll();
-                }
-            }
-        }
-        catch
-        {
-        }
-    }
-
-    private async void QuickDownload_Click(object sender, RoutedEventArgs e) => await TriggerQuickDownloadAsync();
-
-    private async Task TriggerQuickDownloadAsync()
-    {
-        if (!TxtQuickUrl.Text.TryExtractHttpUri(out var uri))
-        {
-            return;
-        }
-        TxtQuickUrl.Text = string.Empty;
-        await StartHeadlessFastDownloadAsync(uri);
-    }
-
-    private async Task StartHeadlessFastDownloadAsync(Uri uri)
-    {
-        var controller = _serviceProvider.GetRequiredService<AddDownloadDialogController>();
-        var xamlRoot = MainGrid.XamlRoot;
-        var flowDirection = MainGrid.FlowDirection;
-        var requestedTheme = MainGrid.ActualTheme;
-        DialogQueueHelper.RegisterDispatcher(xamlRoot, DispatcherQueue);
-        controller.ConfirmDuplicateDownloadAsync = msg => DialogQueueHelper.ConfirmDuplicateDownloadAsync(
-            xamlRoot,
-            msg,
-            _translationService,
-            flowDirection,
-            requestedTheme,
-            _windowClosed.Token);
-        await controller.AddFastDownloadsAsync(uri, null, _controller.SaveFolder);
-    }
-
-    private async void QuickCustomize_Click(object sender, RoutedEventArgs e)
-    {
-        if (!TxtQuickUrl.Text.TryExtractHttpUri(out var uri))
-        {
-            return;
-        }
-        TxtQuickUrl.Text = string.Empty;
-        await RunAddDialogAsync(dialog => dialog.ShowCustomDiscoverAsync(uri));
-    }
-
-    private void FocusUrlAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (GlassThemeHelper.UseModernLayout && QuickUrlCard.Visibility == Visibility.Visible)
-        {
-            TxtQuickUrl.Focus(FocusState.Keyboard);
-            TxtQuickUrl.SelectAll();
-            args.Handled = true;
-        }
-    }
-
-    private async void PasteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        var focused = FocusManager.GetFocusedElement(MainGrid.XamlRoot);
-        if (focused is TextBox || focused is PasswordBox)
-        {
-            return;
-        }
-        if (!GlassThemeHelper.UseModernLayout)
-        {
-            return;
-        }
-        try
-        {
-            var content = Clipboard.GetContent();
-            if (content.Contains(StandardDataFormats.Text))
-            {
-                var text = (await content.GetTextAsync())?.Trim();
-                if (!string.IsNullOrEmpty(text) && text.TryExtractHttpUri(out var uri))
-                {
-                    TxtQuickUrl.Text = uri.ToString();
-                    TxtQuickUrl.Focus(FocusState.Keyboard);
-                    TxtQuickUrl.SelectAll();
-                    args.Handled = true;
-                }
-            }
-        }
-        catch
-        {
-        }
-    }
-
-    private void ScheduleClipboardRefresh()
-    {
-        if (_isClosed || !GlassThemeHelper.UseModernLayout)
-        {
-            _clipboardDebounceTimer.Stop();
-            return;
-        }
-        _clipboardDebounceTimer.Stop();
-        _clipboardDebounceTimer.Start();
-    }
-
-    private void Clipboard_ContentChanged(object? sender, object e)
-    {
-        DispatcherQueue.TryEnqueue(ScheduleClipboardRefresh);
-    }
-
-    private async Task RefreshClipboardSuggestionAsync()
-    {
-        if (!GlassThemeHelper.UseModernLayout || _isClosed)
-        {
-            ClipboardSuggestion.Visibility = Visibility.Collapsed;
-            return;
-        }
-        try
-        {
-            var content = Clipboard.GetContent();
-            if (content.Contains(StandardDataFormats.Text))
-            {
-                var text = (await content.GetTextAsync())?.Trim();
-                if (_isClosed || !GlassThemeHelper.UseModernLayout)
-                {
-                    ClipboardSuggestion.Visibility = Visibility.Collapsed;
-                    return;
-                }
-                if (!string.IsNullOrEmpty(text)
-                    && text.TryExtractHttpUri(out var uri))
-                {
-                    var extractedUrl = uri.ToString();
-                    if (extractedUrl != _clipboardDismissedUrl)
-                    {
-                        _clipboardSuggestedUrl = extractedUrl;
-                        LblClipboardUrl.Text = extractedUrl;
-                        ClipboardSuggestion.Visibility = Visibility.Visible;
-                        return;
-                    }
-                }
-            }
-        }
-        catch
-        {
-        }
-        _clipboardSuggestedUrl = null;
-        ClipboardSuggestion.Visibility = Visibility.Collapsed;
-    }
-
-    private async void ClipboardUse_Click(object sender, RoutedEventArgs e)
-    {
-        if (_clipboardSuggestedUrl is null || !_clipboardSuggestedUrl.TryExtractHttpUri(out var uri))
-        {
-            return;
-        }
-        _clipboardDismissedUrl = _clipboardSuggestedUrl;
-        _clipboardSuggestedUrl = null;
-        ClipboardSuggestion.Visibility = Visibility.Collapsed;
-        var probeController = _serviceProvider.GetRequiredService<AddDownloadDialogController>();
-        if (probeController.FastDownload)
-        {
-            await StartHeadlessFastDownloadAsync(uri);
-            return;
-        }
-        await RunAddDialogAsync(dialog => dialog.ShowCustomDiscoverAsync(uri));
-    }
-
-    private void ClipboardDismiss_Click(object sender, RoutedEventArgs e)
-    {
-        _clipboardDismissedUrl = _clipboardSuggestedUrl;
-        ClipboardSuggestion.Visibility = Visibility.Collapsed;
-    }
-
-    private void Workspace_DragOver(object sender, DragEventArgs e)
-    {
-        if (!GlassThemeHelper.UseModernLayout)
-        {
-            return;
-        }
-        if (e.DataView.Contains(StandardDataFormats.Text) || e.DataView.Contains(StandardDataFormats.Uri))
-        {
-            e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = _translationService._("Add Download");
-            e.DragUIOverride.IsCaptionVisible = true;
-            e.DragUIOverride.IsContentVisible = true;
-        }
-    }
-
-    private async void Workspace_Drop(object sender, DragEventArgs e)
-    {
-        if (!GlassThemeHelper.UseModernLayout)
-        {
-            return;
-        }
-        string? url = null;
-        try
-        {
-            if (e.DataView.Contains(StandardDataFormats.Uri))
-            {
-                var uri = await e.DataView.GetUriAsync();
-                url = uri?.ToString();
-            }
-            else if (e.DataView.Contains(StandardDataFormats.Text))
-            {
-                url = (await e.DataView.GetTextAsync())?.Trim();
-            }
-        }
-        catch
-        {
-        }
-        if (!string.IsNullOrEmpty(url) && url.TryExtractHttpUri(out var dropUri))
-        {
-            TxtQuickUrl.Text = dropUri.ToString();
-            TxtQuickUrl.Focus(FocusState.Keyboard);
-            TxtQuickUrl.SelectAll();
-        }
     }
 
     private void UpdateProgress_Changed(object? sender, DownloadProgress e)
@@ -1183,7 +866,6 @@ public sealed partial class MainWindow : Window
     private async void CheckForUpdates(object? sender, RoutedEventArgs e)
     {
         MenuCheckForUpdates.IsEnabled = false;
-        MenuPopupCheckForUpdates.IsEnabled = false;
         try
         {
             await _controller.CheckForUpdatesAsync(true);
@@ -1191,7 +873,6 @@ public sealed partial class MainWindow : Window
         finally
         {
             MenuCheckForUpdates.IsEnabled = true;
-            MenuPopupCheckForUpdates.IsEnabled = true;
         }
     }
 
@@ -1367,49 +1048,16 @@ public sealed partial class MainWindow : Window
         {
             ViewStackDownloads.SelectedIndex = downloadsPage;
         }
-        if (GlassThemeHelper.UseModernLayout)
+        if (_controller.IsSimplifiedModeActive)
         {
-            LblModernSectionTitle.Text = activeFilterItem.Content as string ?? _translationService._("All");
-            LblModernSectionCount.Text = targetRows.Count > 0 ? $"· {targetRows.Count}" : string.Empty;
-            BtnClassicNoneAdd.Visibility = Visibility.Collapsed;
-
-            if (_downloadRows.Count == 0)
-            {
-                ModernDownloadsToolbar.Visibility = Visibility.Collapsed;
-                ModernEmptyState.Visibility = Visibility.Visible;
-                ScrollDownloads.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                ModernDownloadsToolbar.Visibility = Visibility.Visible;
-                ModernEmptyState.Visibility = Visibility.Collapsed;
-                ScrollDownloads.Visibility = Visibility.Visible;
-                StatusNoneDownloads.Description = _translationService._("There are no downloads of this type");
-            }
-
-            BtnModernStopAllRemaining.Visibility = _controller.RemainingDownloadsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            BtnModernRetryAllFailed.Visibility = _controller.FailedDownloadsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            BtnModernClearAllQueued.Visibility = _controller.QueuedDownloadsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            BtnModernClearAllCompleted.Visibility = _controller.CompletedDownloadsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-            BtnModernStopAllRemaining.IsEnabled = _controller.RunningDownloadsCount > 0;
-            BtnModernRetryAllFailed.IsEnabled = _controller.FailedDownloadsCount > 0;
-            BtnModernClearAllQueued.IsEnabled = _controller.QueuedDownloadsCount > 0;
-            BtnModernClearAllCompleted.IsEnabled = _controller.CompletedDownloadsCount > 0;
-
-            var hasModernBatchAction = BtnModernStopAllRemaining.Visibility == Visibility.Visible
-                || BtnModernRetryAllFailed.Visibility == Visibility.Visible
-                || BtnModernClearAllQueued.Visibility == Visibility.Visible
-                || BtnModernClearAllCompleted.Visibility == Visibility.Visible;
-            CmdBarModernActions.Visibility = hasModernBatchAction ? Visibility.Visible : Visibility.Collapsed;
+            ApplySimplifiedModeLayout();
         }
         else
         {
-            ModernEmptyState.Visibility = Visibility.Collapsed;
             ScrollDownloads.Visibility = Visibility.Visible;
-            BtnClassicNoneAdd.Visibility = Visibility.Visible;
-            StatusNoneDownloads.Description = _translationService._("There are no downloads of this type");
         }
+        BtnClassicNoneAdd.Visibility = Visibility.Visible;
+        StatusNoneDownloads.Description = _translationService._("There are no downloads of this type");
         InfoBadgeDownloadsAll.Value = _controller.RemainingDownloadsCount;
         InfoBadgeDownloadsAll.Visibility = _controller.RemainingDownloadsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         InfoBadgeDownloadsRunning.Value = _controller.RunningDownloadsCount;

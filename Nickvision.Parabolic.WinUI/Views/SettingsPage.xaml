@@ -150,16 +150,42 @@
                                 </TransitionCollection>
                             </StackPanel.Transitions>
 
-                            <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowFastDownload">
-                                <community:SettingsCard.Resources>
+                            <community:SettingsExpander Style="{StaticResource PreferenceExpanderStyle}" x:Name="RowFastDownload">
+                                <community:SettingsExpander.Resources>
                                     <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
                                     <x:Double x:Key="SettingsCardWrapNoIconThreshold">0</x:Double>
-                                </community:SettingsCard.Resources>
-                                <community:SettingsCard.HeaderIcon>
+                                </community:SettingsExpander.Resources>
+                                <community:SettingsExpander.HeaderIcon>
                                     <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE945;"/>
-                                </community:SettingsCard.HeaderIcon>
+                                </community:SettingsExpander.HeaderIcon>
                                 <ToggleSwitch x:Name="TglFastDownload" FlowDirection="LeftToRight" MinWidth="0" OnContent="" OffContent="" Toggled="Tgl_Toggled"/>
-                            </community:SettingsCard>
+
+                                <community:SettingsExpander.Items>
+                                    <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowSimplifiedMode" IsEnabled="{x:Bind TglFastDownload.IsOn, Mode=OneWay}">
+                                        <community:SettingsCard.Resources>
+                                            <!-- Keep compact toggles beside the header at every width. -->
+                                            <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
+                                            <x:Double x:Key="SettingsCardWrapNoIconThreshold">0</x:Double>
+                                        </community:SettingsCard.Resources>
+                                        <community:SettingsCard.HeaderIcon>
+                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE74C;"/>
+                                        </community:SettingsCard.HeaderIcon>
+                                        <ToggleSwitch x:Name="TglSimplifiedMode" FlowDirection="LeftToRight" MinWidth="0" OnContent="" OffContent="" Toggled="Tgl_Toggled"/>
+                                    </community:SettingsCard>
+
+                                    <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowDefaultSaveFolder">
+                                        <community:SettingsCard.HeaderIcon>
+                                            <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE838;"/>
+                                        </community:SettingsCard.HeaderIcon>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock x:Name="LblDefaultSaveFolder" FlowDirection="LeftToRight" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <Button x:Name="BtnSelectDefaultSaveFolder" Click="SelectDefaultSaveFolder">
+                                                <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE838;"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </community:SettingsCard>
+                                </community:SettingsExpander.Items>
+                            </community:SettingsExpander>
 
                             <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowWarnBeforeDuplicateDownload">
                                 <community:SettingsCard.Resources>
@@ -242,6 +268,47 @@
                                 </community:SettingsCard.HeaderIcon>
 
                                 <ToggleSwitch x:Name="TglIncludeSuperResolutions" FlowDirection="LeftToRight" MinWidth="0" OnContent="" OffContent="" Toggled="Tgl_Toggled"/>
+                            </community:SettingsCard>
+
+                            <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowPreferredAudioLanguage">
+                                <community:SettingsCard.HeaderIcon>
+                                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE767;"/>
+                                </community:SettingsCard.HeaderIcon>
+
+                                <ComboBox Style="{StaticResource PageComboBoxStyle}" x:Name="CmbPreferredAudioLanguage" SelectionChanged="Cmb_SelectionChanged">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="helpers:BindableSelectionItem">
+                                            <TextBlock Text="{x:Bind Label}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </community:SettingsCard>
+
+                            <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowKeepOriginalAudio">
+                                <community:SettingsCard.Resources>
+                                    <!-- Keep compact toggles beside the header at every width. -->
+                                    <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
+                                    <x:Double x:Key="SettingsCardWrapNoIconThreshold">0</x:Double>
+                                </community:SettingsCard.Resources>
+                                <community:SettingsCard.HeaderIcon>
+                                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE8D6;"/>
+                                </community:SettingsCard.HeaderIcon>
+
+                                <ToggleSwitch x:Name="TglKeepOriginalAudio" FlowDirection="LeftToRight" MinWidth="0" OnContent="" OffContent="" Toggled="Tgl_Toggled"/>
+                            </community:SettingsCard>
+
+                            <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowPreferredSubtitleLanguage">
+                                <community:SettingsCard.HeaderIcon>
+                                    <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xED1E;"/>
+                                </community:SettingsCard.HeaderIcon>
+
+                                <ComboBox Style="{StaticResource PageComboBoxStyle}" x:Name="CmbPreferredSubtitleLanguage" SelectionChanged="Cmb_SelectionChanged">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="helpers:BindableSelectionItem">
+                                            <TextBlock Text="{x:Bind Label}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                             </community:SettingsCard>
 
                             <community:SettingsCard Style="{StaticResource PreferenceCardStyle}" x:Name="RowPreferredVideoCodec">

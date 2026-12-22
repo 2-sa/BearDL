@@ -19,6 +19,7 @@ public class PreferencesViewController
     private readonly ITranslationService _translationService;
 
     public IReadOnlyList<SelectionItem<AudioCodec>> AudioCodecs { get; }
+    public IReadOnlyList<SelectionItem<string>> AudioLanguages { get; }
     public IReadOnlyList<SelectionItem<string>> AvailableTranslationLanguages { get; }
     public IReadOnlyList<SelectionItem<Browser>> Browsers { get; }
     public IReadOnlyList<SelectionItem<Executable>> Executables { get; }
@@ -27,6 +28,7 @@ public class PreferencesViewController
     public IReadOnlyList<SelectionItem<PostProcessor>> PostProcessors { get; }
     public ObservableCollection<PostProcessorArgument> PostprocessingArguments { get; }
     public IReadOnlyList<SelectionItem<SubtitleFormat>> SubtitleFormats { get; }
+    public IReadOnlyList<SelectionItem<string>> SubtitleLanguages { get; }
     public IReadOnlyList<SelectionItem<Theme>> Themes { get; }
     public IReadOnlyList<SelectionItem<VideoCodec>> VideoCodecs { get; }
 
@@ -46,6 +48,8 @@ public class PreferencesViewController
             new SelectionItem<AudioCodec>(AudioCodec.MP4A, "MP4A", _configurationService.PreferredAudioCodec == AudioCodec.MP4A),
             new SelectionItem<AudioCodec>(AudioCodec.MP3, "MP3", _configurationService.PreferredAudioCodec == AudioCodec.MP3)
         };
+        AudioLanguages = MediaLanguageResolver.BuildAudioLanguageSelectionItems(_translationService, _configurationService.PreferredAudioLanguage);
+        SubtitleLanguages = MediaLanguageResolver.BuildSubtitleLanguageSelectionItems(_translationService, _configurationService.PreferredSubtitleLanguage);
         AvailableTranslationLanguages = new List<SelectionItem<string>>()
         {
             new SelectionItem<string>(string.Empty, _translationService._("System"), string.IsNullOrEmpty(_configurationService.TranslationLanguage)),
@@ -160,6 +164,20 @@ public class PreferencesViewController
         get => _configurationService.FastDownload;
 
         set => _configurationService.FastDownload = value;
+    }
+
+    public bool SimplifiedMode
+    {
+        get => _configurationService.SimplifiedMode;
+
+        set => _configurationService.SimplifiedMode = value;
+    }
+
+    public string SaveFolder
+    {
+        get => _configurationService.PreviousSaveFolder;
+
+        set => _configurationService.PreviousSaveFolder = value;
     }
 
     public bool WarnBeforeDuplicateDownload
@@ -291,6 +309,18 @@ public class PreferencesViewController
         set => _configurationService.PostprocessingThreads = value;
     }
 
+    public bool KeepOriginalAudioWithPreferred
+    {
+        get => _configurationService.KeepOriginalAudioWithPreferred;
+
+        set => _configurationService.KeepOriginalAudioWithPreferred = value;
+    }
+
+    public SelectionItem<string> PreferredAudioLanguage
+    {
+        set => _configurationService.PreferredAudioLanguage = value.Value;
+    }
+
     public SelectionItem<AudioCodec> PreferredAudioCodec
     {
         set => _configurationService.PreferredAudioCodec = value.Value;
@@ -299,6 +329,11 @@ public class PreferencesViewController
     public SelectionItem<FrameRate> PreferredFrameRate
     {
         set => _configurationService.PreferredFrameRate = value.Value;
+    }
+
+    public SelectionItem<string> PreferredSubtitleLanguage
+    {
+        set => _configurationService.PreferredSubtitleLanguage = value.Value;
     }
 
     public SelectionItem<SubtitleFormat> PreferredSubtitleFormat

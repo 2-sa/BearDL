@@ -18,6 +18,7 @@ public class DownloadOptions
     public bool RequiresPlaylistItems { get; set; }
     public Format? VideoFormat { get; set; }
     public Format? AudioFormat { get; set; }
+    public Format? SecondaryAudioFormat { get; set; }
     public IReadOnlyList<SubtitleLanguage> SubtitleLanguages { get; set; }
     public bool SplitChapters { get; set; }
     public bool ExportDescription { get; set; }
@@ -40,6 +41,7 @@ public class DownloadOptions
         RequiresPlaylistItems = false;
         VideoFormat = null;
         AudioFormat = null;
+        SecondaryAudioFormat = null;
         SubtitleLanguages = new List<SubtitleLanguage>();
         SplitChapters = false;
         ExportDescription = false;

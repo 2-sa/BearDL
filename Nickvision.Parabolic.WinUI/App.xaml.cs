@@ -19,9 +19,6 @@ public partial class App : Application
     {
         InitializeComponent();
         _serviceProvider = serviceProvider;
-        GlassThemeHelper.Initialize(
-            _serviceProvider.GetRequiredService<IConfigurationService>(),
-            _serviceProvider.GetRequiredService<AppInfo>().IsPortable);
         UnhandledException += (_, e) =>
         {
             _serviceProvider.GetRequiredService<ILogger<App>>().LogError(e.Exception, $"An unhandled exception occurred: {e.Message}");

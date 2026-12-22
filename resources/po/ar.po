@@ -3259,3 +3259,69 @@ msgstr "استخدام حسابات سلسلة المفاتيح تلقائيًا
 
 msgid "Automatically match download URLs with saved keyring credentials"
 msgstr "مطابقة رابط التنزيل بحساب محفوظ في سلسلة المفاتيح تلقائيًا"
+
+msgid "Preferred Audio Language"
+msgstr "لغة الصوت المفضّلة"
+
+msgid "Prefer this audio language when downloading videos"
+msgstr "تفضيل هذه اللغة الصوتية عند تنزيل الفيديو"
+
+msgid "Keep Original Audio with Preferred Language"
+msgstr "الاحتفاظ بالصوت الأصلي مع اللغة المفضّلة"
+
+msgid "Download the original audio track alongside the preferred language (automatically saves as MKV when two tracks are present)"
+msgstr "تنزيل المسار الصوتي الأصلي مع اللغة المفضّلة في ملف واحد (يُحفظ بصيغة MKV تلقائيًا عند وجود مسارين)"
+
+msgid "Preferred Subtitle Language"
+msgstr "لغة الترجمة المفضّلة"
+
+msgid "Automatically select this subtitle language when available"
+msgstr "تحديد لغة الترجمة هذه تلقائيًا متى توفرت"
+
+msgid "Original Only"
+msgstr "الأصلي فقط"
+
+msgid "Arabic"
+msgstr "العربية"
+
+msgid "English"
+msgstr "الإنجليزية"
+
+msgid "French"
+msgstr "الفرنسية"
+
+msgid "Spanish"
+msgstr "الإسبانية"
+
+msgid "German"
+msgstr "الألمانية"
+
+msgid "Turkish"
+msgstr "التركية"
+
+msgid "Japanese"
+msgstr "اليابانية"
+
+msgid "Korean"
+msgstr "الكورية"
+
+msgid "Russian"
+msgstr "الروسية"
+
+msgid "Chinese"
+msgstr "الصينية"
+
+msgid "Simplified Mode"
+msgstr "الوضع المبسّط"
+
+msgid "Show only a centered URL box on the main screen and download directly to the default save folder."
+msgstr "إظهار خانة رابط فقط في الشاشة الرئيسية والتنزيل مباشرة إلى مجلد الحفظ الافتراضي."
+
+msgid "Default Save Folder"
+msgstr "مجلد الحفظ الافتراضي"
+
+msgid "Folder where fast downloads are saved automatically"
+msgstr "المجلد الذي تُحفظ فيه التنزيلات السريعة تلقائيًا"
+
+msgid "Invalid URL"
+msgstr "الرابط غير صالح"

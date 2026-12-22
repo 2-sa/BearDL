@@ -37,12 +37,14 @@ public sealed partial class SettingsPage : Page
             TglPreviewUpdates,
             TglPreventSuspend,
             TglFastDownload,
+            TglSimplifiedMode,
             TglWarnBeforeDuplicateDownload,
             TglAutoUseKeyringCredentials,
             TglOverwriteFiles,
             TglIncludeMediaId,
             TglIncludeAutoSubtitles,
             TglIncludeSuperResolutions,
+            TglKeepOriginalAudio,
             TglUsePartFiles,
             TglUseSponsorBlock,
             TglLimitSpeed,
@@ -55,6 +57,7 @@ public sealed partial class SettingsPage : Page
             TglEmbedChapters,
             TglEmbedSubtitles);
         ToggleSwitchHelper.ApplyExpanders(FlowDirection,
+            RowFastDownload,
             RowUseAria,
             RowEmbedMetadata,
             RowEmbedThumbnails);
@@ -96,6 +99,13 @@ public sealed partial class SettingsPage : Page
         RowFastDownload.Header = _translationService._("Fast Download");
         RowFastDownload.Description = _translationService._("Download links and entire playlists at the best quality to the last save folder, without configuration dialogs.");
         AutomationProperties.SetName(TglFastDownload, (string)RowFastDownload.Header);
+        RowSimplifiedMode.Header = _translationService._("Simplified Mode");
+        RowSimplifiedMode.Description = _translationService._("Show only a centered URL box on the main screen and download directly to the default save folder.");
+        AutomationProperties.SetName(TglSimplifiedMode, (string)RowSimplifiedMode.Header);
+        RowDefaultSaveFolder.Header = _translationService._("Default Save Folder");
+        RowDefaultSaveFolder.Description = _translationService._("Folder where fast downloads are saved automatically");
+        ToolTipService.SetToolTip(BtnSelectDefaultSaveFolder, _translationService._("Select Save Folder"));
+        AutomationProperties.SetName(BtnSelectDefaultSaveFolder, _translationService._("Select Save Folder"));
         RowWarnBeforeDuplicateDownload.Header = _translationService._("Warn Before Duplicate Downloads");
         RowWarnBeforeDuplicateDownload.Description = _translationService._("Ask before adding a link that is already downloading or has a saved file.");
         AutomationProperties.SetName(TglWarnBeforeDuplicateDownload, (string)RowWarnBeforeDuplicateDownload.Header);
@@ -113,6 +123,15 @@ public sealed partial class SettingsPage : Page
         RowIncludeSuperResolutions.Header = _translationService._("Include Super Resolution Formats");
         RowIncludeSuperResolutions.Description = _translationService._("Show super (AI-scaled) resolution formats to download in addition to regular formats");
         AutomationProperties.SetName(TglIncludeSuperResolutions, (string)RowIncludeSuperResolutions.Header);
+        RowPreferredAudioLanguage.Header = _translationService._("Preferred Audio Language");
+        RowPreferredAudioLanguage.Description = _translationService._("Prefer this audio language when downloading videos");
+        CmbPreferredAudioLanguage.ItemsSource = _controller.AudioLanguages.ToBindableSelectonItems();
+        RowKeepOriginalAudio.Header = _translationService._("Keep Original Audio with Preferred Language");
+        RowKeepOriginalAudio.Description = _translationService._("Download the original audio track alongside the preferred language (automatically saves as MKV when two tracks are present)");
+        AutomationProperties.SetName(TglKeepOriginalAudio, (string)RowKeepOriginalAudio.Header);
+        RowPreferredSubtitleLanguage.Header = _translationService._("Preferred Subtitle Language");
+        RowPreferredSubtitleLanguage.Description = _translationService._("Automatically select this subtitle language when available");
+        CmbPreferredSubtitleLanguage.ItemsSource = _controller.SubtitleLanguages.ToBindableSelectonItems();
         RowPreferredVideoCodec.Header = _translationService._("Preferred Video Codec");
         RowPreferredVideoCodec.Description = _translationService._("Prefer this codec when parsing video formats to show available to download");
         CmbPreferredVideoCodec.ItemsSource = _controller.VideoCodecs.ToBindableSelectonItems();
@@ -195,10 +214,11 @@ public sealed partial class SettingsPage : Page
     private void Page_Loaded(object sender, RoutedEventArgs e)
     {
         CmbTheme.SelectSelectionItem();
-        GlassThemeHelper.AttachSettingsCard(PanelUserInterface, RowTheme, CmbTheme, _controller, _translationService);
         CmbTranslationLanguage.SelectSelectionItem();
         TglPreviewUpdates.IsOn = _controller.AllowPreviewUpdates;
         TglFastDownload.IsOn = _controller.FastDownload;
+        TglSimplifiedMode.IsOn = _controller.SimplifiedMode;
+        LblDefaultSaveFolder.Text = _controller.SaveFolder;
         TglWarnBeforeDuplicateDownload.IsOn = _controller.WarnBeforeDuplicateDownload;
         TglAutoUseKeyringCredentials.IsOn = _controller.AutoUseKeyringCredentials;
         TglPreventSuspend.IsOn = _controller.PreventSuspend;
@@ -208,6 +228,10 @@ public sealed partial class SettingsPage : Page
         TglIncludeMediaId.IsOn = _controller.IncludeMediaIdInTitle;
         TglIncludeAutoSubtitles.IsOn = _controller.IncludeAutoGeneratedSubtitles;
         TglIncludeSuperResolutions.IsOn = _controller.IncludeSuperResolutions;
+        CmbPreferredAudioLanguage.SelectSelectionItem();
+        TglKeepOriginalAudio.IsOn = _controller.KeepOriginalAudioWithPreferred;
+        UpdateKeepOriginalAudioState();
+        CmbPreferredSubtitleLanguage.SelectSelectionItem();
         CmbPreferredVideoCodec.SelectSelectionItem();
         CmbPreferredAudioCodec.SelectSelectionItem();
         CmbPreferredSubtitleFormat.SelectSelectionItem();
@@ -359,6 +383,31 @@ public sealed partial class SettingsPage : Page
         } while (error is not null);
     }
 
+    private async void SelectDefaultSaveFolder(object? sender, RoutedEventArgs e)
+    {
+        BtnSelectDefaultSaveFolder.IsEnabled = false;
+        try
+        {
+            var folderPicker = new FolderPicker(WindowId!.Value)
+            {
+                SuggestedStartLocation = PickerLocationId.Downloads
+            };
+            var folder = await folderPicker.PickSingleFolderAsync();
+            if (folder is not null)
+            {
+                LblDefaultSaveFolder.Text = folder.Path;
+                if (_controller.SaveFolder != folder.Path)
+                {
+                    _controller.SaveFolder = folder.Path;
+                }
+            }
+        }
+        finally
+        {
+            BtnSelectDefaultSaveFolder.IsEnabled = true;
+        }
+    }
+
     private async void SelectCookiesFile(object? sender, RoutedEventArgs e)
     {
         var filePicker = new FileOpenPicker(WindowId!.Value)
@@ -394,6 +443,15 @@ public sealed partial class SettingsPage : Page
         else if (ReferenceEquals(comboBox, CmbHistoryLength))
         {
             _controller.HistoryLength = selected.ToSelectionItem<HistoryLength>()!;
+        }
+        else if (ReferenceEquals(comboBox, CmbPreferredAudioLanguage))
+        {
+            _controller.PreferredAudioLanguage = selected.ToSelectionItem<string>()!;
+            UpdateKeepOriginalAudioState();
+        }
+        else if (ReferenceEquals(comboBox, CmbPreferredSubtitleLanguage))
+        {
+            _controller.PreferredSubtitleLanguage = selected.ToSelectionItem<string>()!;
         }
         else if (ReferenceEquals(comboBox, CmbPreferredVideoCodec))
         {
@@ -482,6 +540,10 @@ public sealed partial class SettingsPage : Page
         {
             _controller.FastDownload = toggle.IsOn;
         }
+        else if (ReferenceEquals(toggle, TglSimplifiedMode) && _controller.SimplifiedMode != toggle.IsOn)
+        {
+            _controller.SimplifiedMode = toggle.IsOn;
+        }
         else if (ReferenceEquals(toggle, TglWarnBeforeDuplicateDownload) && _controller.WarnBeforeDuplicateDownload != toggle.IsOn)
         {
             _controller.WarnBeforeDuplicateDownload = toggle.IsOn;
@@ -509,6 +571,10 @@ public sealed partial class SettingsPage : Page
         else if (ReferenceEquals(toggle, TglIncludeSuperResolutions) && _controller.IncludeSuperResolutions != toggle.IsOn)
         {
             _controller.IncludeSuperResolutions = toggle.IsOn;
+        }
+        else if (ReferenceEquals(toggle, TglKeepOriginalAudio) && _controller.KeepOriginalAudioWithPreferred != toggle.IsOn)
+        {
+            _controller.KeepOriginalAudioWithPreferred = toggle.IsOn;
         }
         else if (ReferenceEquals(toggle, TglUsePartFiles) && _controller.UsePartFiles != toggle.IsOn)
         {
@@ -582,6 +648,13 @@ public sealed partial class SettingsPage : Page
         }
         _textDebounceTimer.Stop();
         _textDebounceTimer.Start();
+    }
+
+    private void UpdateKeepOriginalAudioState()
+    {
+        var hasPreferredAudioLanguage = !string.IsNullOrEmpty((CmbPreferredAudioLanguage.SelectedItem as BindableSelectionItem)?.ToSelectionItem<string>()?.Value);
+        RowKeepOriginalAudio.IsEnabled = hasPreferredAudioLanguage;
+        TglKeepOriginalAudio.IsEnabled = hasPreferredAudioLanguage;
     }
 
     private void FlushPendingTextChanges()

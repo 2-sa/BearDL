@@ -22,6 +22,8 @@ public class Format : IComparable<Format>, IEquatable<Format>
     public MediaType Type { get; }
     public double? Bitrate { get; }
     public string? AudioLanguage { get; }
+    public string FormatNote { get; }
+    public int? LanguagePreference { get; }
     public bool HasAudioDescription { get; }
     public VideoCodec? VideoCodec { get; }
     public AudioCodec? AudioCodec { get; }
@@ -49,6 +51,8 @@ public class Format : IComparable<Format>, IEquatable<Format>
         Type = type;
         Bitrate = null;
         AudioLanguage = null;
+        FormatNote = string.Empty;
+        LanguagePreference = null;
         HasAudioDescription = false;
         VideoCodec = null;
         AudioCodec = null;
@@ -100,6 +104,11 @@ public class Format : IComparable<Format>, IEquatable<Format>
         if (ytdlp.TryGetProperty("format_note", out var noteProperty) && noteProperty.ValueKind != JsonValueKind.Null)
         {
             note = noteProperty.GetString() ?? string.Empty;
+        }
+        FormatNote = note;
+        if (ytdlp.TryGetProperty("language_preference", out var languagePreferenceProperty) && languagePreferenceProperty.ValueKind == JsonValueKind.Number && languagePreferenceProperty.TryGetInt32(out var languagePreference))
+        {
+            LanguagePreference = languagePreference;
         }
         if (ytdlp.TryGetProperty("resolution", out var resolutionProprety) && resolutionProprety.ValueKind != JsonValueKind.Null)
         {
@@ -164,10 +173,10 @@ public class Format : IComparable<Format>, IEquatable<Format>
         if (!string.IsNullOrEmpty(language))
         {
             AudioLanguage = language;
-            if (Id.ToLower().Contains("audiodesc"))
-            {
-                HasAudioDescription = true;
-            }
+        }
+        if (Id.Contains("audiodesc", StringComparison.OrdinalIgnoreCase) || FormatNote.Contains("audio description", StringComparison.OrdinalIgnoreCase) || FormatNote.Contains("audiodesc", StringComparison.OrdinalIgnoreCase))
+        {
+            HasAudioDescription = true;
         }
         if (ytdlp.TryGetProperty("fps", out var fpsProperty) && fpsProperty.ValueKind != JsonValueKind.Null && fpsProperty.TryGetDouble(out var fps))
         {
@@ -182,7 +191,7 @@ public class Format : IComparable<Format>, IEquatable<Format>
     }
 
     [JsonConstructor]
-    internal Format(string id, string protocol, string extension, ulong bytes, MediaType type, double? bitrate, string? audioLanguage, bool hasAudioDescription, VideoCodec? videoCodec, AudioCodec? audioCodec, VideoResolution? videoResolution, FrameRate? frameRate)
+    internal Format(string id, string protocol, string extension, ulong bytes, MediaType type, double? bitrate, string? audioLanguage, string? formatNote, int? languagePreference, bool hasAudioDescription, VideoCodec? videoCodec, AudioCodec? audioCodec, VideoResolution? videoResolution, FrameRate? frameRate)
     {
         Id = id;
         Protocol = protocol;
@@ -191,6 +200,8 @@ public class Format : IComparable<Format>, IEquatable<Format>
         Type = type;
         Bitrate = bitrate;
         AudioLanguage = audioLanguage;
+        FormatNote = formatNote ?? string.Empty;
+        LanguagePreference = languagePreference;
         HasAudioDescription = hasAudioDescription;
         VideoCodec = videoCodec;
         AudioCodec = audioCodec;

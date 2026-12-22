@@ -67,9 +67,15 @@ Adw.PreferencesDialog root {
     Adw.PreferencesGroup {
       title: _("Downloads");
 
-      Adw.SwitchRow fastDownloadRow {
+      Adw.ExpanderRow fastDownloadRow {
         title: _("Fast Download");
         subtitle: _("Download links and entire playlists at the best quality to the last save folder, without configuration dialogs.");
+        show-enable-switch: true;
+
+        Adw.SwitchRow simplifiedModeRow {
+          title: _("Simplified Mode");
+          subtitle: _("Show only a centered URL box on the main screen and download directly to the default save folder.");
+        }
       }
 
       Adw.SwitchRow warnBeforeDuplicateDownloadRow {
@@ -144,6 +150,36 @@ Adw.PreferencesDialog root {
         [prefix]
         Gtk.Image {
           icon-name: "magic-wand-symbolic";
+        }
+      }
+
+      Adw.ComboRow preferredAudioLanguageRow {
+        title: _("Preferred Audio Language");
+        subtitle: _("Prefer this audio language when downloading videos");
+
+        [prefix]
+        Gtk.Image {
+          icon-name: "audio-volume-high-symbolic";
+        }
+      }
+
+      Adw.SwitchRow keepOriginalAudioRow {
+        title: _("Keep Original Audio with Preferred Language");
+        subtitle: _("Download the original audio track alongside the preferred language (automatically saves as MKV when two tracks are present)");
+
+        [prefix]
+        Gtk.Image {
+          icon-name: "audio-card-symbolic";
+        }
+      }
+
+      Adw.ComboRow preferredSubtitleLanguageRow {
+        title: _("Preferred Subtitle Language");
+        subtitle: _("Automatically select this subtitle language when available");
+
+        [prefix]
+        Gtk.Image {
+          icon-name: "subtitles-symbolic";
         }
       }
 

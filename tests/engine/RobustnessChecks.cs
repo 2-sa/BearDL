@@ -48,12 +48,12 @@ internal static class RobustnessChecks
             }
             throw new NotSupportedException(method.Name);
         });
-        Require(!writableConfig.UseModernLayout, "UseModernLayout defaults to false");
+        Require(!writableConfig.SimplifiedMode, "SimplifiedMode defaults to false");
         Require(!writableConfig.EmbedThumbnails, "EmbedThumbnails defaults to false");
-        writableConfig.UseModernLayout = true;
-        Require(writableConfig.UseModernLayout, "UseModernLayout persists true");
-        writableConfig.UseModernLayout = false;
-        Require(!writableConfig.UseModernLayout, "UseModernLayout restores false");
+        writableConfig.SimplifiedMode = true;
+        Require(writableConfig.SimplifiedMode, "SimplifiedMode persists true");
+        writableConfig.SimplifiedMode = false;
+        Require(!writableConfig.SimplifiedMode, "SimplifiedMode restores false");
 
         var log = new BoundedLog(4096);
         Parallel.For(0, 10000, i => log.Enqueue(new string('x', 200) + i));

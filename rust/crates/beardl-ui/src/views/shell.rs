@@ -599,7 +599,7 @@ fn render_simplified_downloads_body(
         .max_w(px(640.))
         .p_3()
         .rounded(px(10.))
-        .bg(palette.surface)
+        .bg(palette.card_bg)
         .border_1()
         .border_color(palette.border)
         .child(
@@ -1750,18 +1750,12 @@ fn render_disclaimer_modal(
                 .child(strings.disclaimer_body),
         )
         .child(
-            rtl::row_dir(
-                is_rtl,
-                div()
-                    .id("disclaimer-dont-show")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer(),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.toggle_disclaimer_dont_show(cx);
-            }))
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
+                .id("disclaimer-dont-show")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_disclaimer_dont_show(cx);
+                }))
             .child(
                 div()
                     .w(px(18.))

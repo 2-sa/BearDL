@@ -3810,7 +3810,7 @@ mod tests {
             QualityPreset::VideoFormat {
                 format_id: "137-60".to_string(),
                 has_audio: false,
-                label: "1080p • MP4 • 60fps".to_string(),
+                label: "1080p | H.264 | 60 FPS (137-60)".to_string(),
             }
         );
         assert_eq!(
@@ -3818,7 +3818,7 @@ mod tests {
             QualityPreset::VideoFormat {
                 format_id: "248".to_string(),
                 has_audio: false,
-                label: "1080p • WEBM".to_string(),
+                label: "1080p | H.264 | 30 FPS (248)".to_string(),
             }
         );
         assert_eq!(
@@ -3826,7 +3826,7 @@ mod tests {
             QualityPreset::VideoFormat {
                 format_id: "22".to_string(),
                 has_audio: true,
-                label: "720p • MP4".to_string(),
+                label: "720p | H.264 | 30 FPS (22)".to_string(),
             }
         );
         assert_eq!(
@@ -3834,7 +3834,7 @@ mod tests {
             QualityPreset::VideoFormat {
                 format_id: "133".to_string(),
                 has_audio: false,
-                label: "240p • MP4".to_string(),
+                label: "240p | H.264 | 30 FPS (133)".to_string(),
             }
         );
 

@@ -22,8 +22,7 @@ use beardl_core::keyring::{CredentialEntry, find_matching_credential};
 use beardl_core::launch_url::LaunchTarget;
 use beardl_core::models::{
     AppSettings, CredentialPair, DiscoveryResult, DownloadEvent, DownloadId, DownloadRequest,
-    DownloadStatus, Language, LayoutMode, MediaInfo, PlaylistInfo, PreviousDownloadOptions,
-    ThemeMode,
+    DownloadStatus, Language, MediaInfo, PlaylistInfo, PreviousDownloadOptions, ThemeMode,
 };
 use beardl_core::url_extract::extract_http_url;
 use beardl_core::ytdlp::sanitize_filename;
@@ -79,6 +78,7 @@ pub struct BearDlApp {
     window_activation_sub: Option<Subscription>,
     pub(crate) root_focus: FocusHandle,
     pub(crate) open_dropdown: Option<&'static str>,
+    pub(crate) settings_exp_fast_download: bool,
     pub(crate) settings_exp_aria: bool,
     pub(crate) settings_exp_metadata: bool,
     pub(crate) settings_exp_thumbnails: bool,
@@ -86,7 +86,10 @@ pub struct BearDlApp {
     pub(crate) history_open: bool,
     pub(crate) keyring_open: bool,
     pub(crate) about_open: bool,
-    pub(crate) modern_help_menu_open: bool,
+    pub(crate) show_disclaimer_modal: bool,
+    pub(crate) disclaimer_dont_show_again: bool,
+    pub(crate) close_confirm_open: bool,
+    pub(crate) force_close_confirmed: bool,
     pub(crate) caret_visible: bool,
     caret_blink_active: bool,
     caret_blink_epoch: u64,
@@ -151,6 +154,7 @@ impl BearDlApp {
         })
         .detach();
 
+        let show_disclaimer_modal = settings.show_disclaimer_on_startup;
         Self {
             bridge,
             settings,
@@ -179,6 +183,7 @@ impl BearDlApp {
             window_activation_sub: None,
             root_focus: cx.focus_handle(),
             open_dropdown: None,
+            settings_exp_fast_download: false,
             settings_exp_aria: false,
             settings_exp_metadata: false,
             settings_exp_thumbnails: false,
@@ -186,7 +191,10 @@ impl BearDlApp {
             history_open: false,
             keyring_open: false,
             about_open: false,
-            modern_help_menu_open: false,
+            show_disclaimer_modal,
+            disclaimer_dont_show_again: false,
+            close_confirm_open: false,
+            force_close_confirmed: false,
             caret_visible: true,
             caret_blink_active: false,
             caret_blink_epoch: 0,
@@ -223,7 +231,6 @@ impl BearDlApp {
 
     pub(crate) fn set_page(&mut self, page: AppPage, cx: &mut Context<Self>) {
         self.classic_menu = ClassicMenuOpen::None;
-        self.modern_help_menu_open = false;
         self.open_dropdown = None;
         if self.active_page != page {
             self.active_page = page;
@@ -238,7 +245,6 @@ impl BearDlApp {
 
     pub(crate) fn open_history_modal(&mut self, cx: &mut Context<Self>) {
         self.classic_menu = ClassicMenuOpen::None;
-        self.modern_help_menu_open = false;
         self.open_dropdown = None;
         self.keyring_open = false;
         self.about_open = false;
@@ -249,7 +255,6 @@ impl BearDlApp {
 
     pub(crate) fn open_keyring_modal(&mut self, cx: &mut Context<Self>) {
         self.classic_menu = ClassicMenuOpen::None;
-        self.modern_help_menu_open = false;
         self.open_dropdown = None;
         self.history_open = false;
         self.about_open = false;
@@ -260,7 +265,6 @@ impl BearDlApp {
 
     pub(crate) fn open_about_modal(&mut self, cx: &mut Context<Self>) {
         self.classic_menu = ClassicMenuOpen::None;
-        self.modern_help_menu_open = false;
         self.open_dropdown = None;
         self.history_open = false;
         self.keyring_open = false;
@@ -274,18 +278,6 @@ impl BearDlApp {
             self.history_open = false;
             self.keyring_open = false;
             self.about_open = false;
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn toggle_modern_help_menu(&mut self, cx: &mut Context<Self>) {
-        self.modern_help_menu_open = !self.modern_help_menu_open;
-        cx.notify();
-    }
-
-    pub(crate) fn close_modern_help_menu(&mut self, cx: &mut Context<Self>) {
-        if self.modern_help_menu_open {
-            self.modern_help_menu_open = false;
             cx.notify();
         }
     }
@@ -313,29 +305,6 @@ impl BearDlApp {
             self.queue_filter = filter;
             cx.notify();
         }
-    }
-
-    pub(crate) fn toggle_layout_mode(&mut self, cx: &mut Context<Self>) {
-        let old = self.settings.clone();
-        let next_mode = match old.layout_mode {
-            LayoutMode::Modern => LayoutMode::Classic,
-            LayoutMode::Classic => LayoutMode::Modern,
-        };
-        let mut next = old.clone();
-        next.layout_mode = next_mode;
-        match self.bridge.apply_settings(next) {
-            Ok(saved) => {
-                self.settings = saved.clone();
-                self.sync_settings_view_preserving_dirty(&old, &saved);
-                self.classic_menu = ClassicMenuOpen::None;
-            }
-            Err(err) => {
-                let msg = localize_core_error(&err, self.settings.language);
-                self.show_toast(false, msg, cx);
-                return;
-            }
-        }
-        cx.notify();
     }
 
     pub(crate) fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
@@ -626,12 +595,15 @@ impl BearDlApp {
             return;
         }
         let url = extract_http_url(&raw).unwrap_or(raw);
-        let save_dir = self
-            .settings
-            .previous_download
-            .save_folder
-            .clone()
-            .unwrap_or_else(|| self.settings.download_dir.clone());
+        let save_dir = if self.settings.simplified_mode {
+            self.settings.download_dir.clone()
+        } else {
+            self.settings
+                .previous_download
+                .save_folder
+                .clone()
+                .unwrap_or_else(|| self.settings.download_dir.clone())
+        };
         let cred = if self.settings.auto_use_keyring_credentials {
             find_matching_credential(&self.keyring_view.entries, &url)
                 .map(CredentialEntry::to_pair)
@@ -1167,6 +1139,108 @@ impl BearDlApp {
 
     pub(crate) fn open_download_folder(&self, item: &UiDownloadItem) {
         open_item_location(item);
+    }
+
+    pub(crate) fn copy_download_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let strings = Strings::for_lang(self.settings.language);
+        match crate::file_clipboard::copy_file_to_clipboard(path) {
+            Ok(()) => {
+                self.show_toast(true, strings.file_copied, cx);
+            }
+            Err(_) => {
+                self.copy_download_path(path, cx);
+            }
+        }
+    }
+
+    pub(crate) fn toggle_disclaimer_dont_show(&mut self, cx: &mut Context<Self>) {
+        self.disclaimer_dont_show_again = !self.disclaimer_dont_show_again;
+        cx.notify();
+    }
+
+    pub(crate) fn accept_disclaimer(&mut self, cx: &mut Context<Self>) {
+        self.show_disclaimer_modal = false;
+        if self.disclaimer_dont_show_again && self.settings.show_disclaimer_on_startup {
+            let mut next = self.settings.clone();
+            next.show_disclaimer_on_startup = false;
+            self.update_app_settings(next, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn has_active_downloads(&self) -> bool {
+        self.downloads.iter().any(|item| {
+            matches!(
+                item.status,
+                DownloadStatus::Queued
+                    | DownloadStatus::Running
+                    | DownloadStatus::Paused
+                    | DownloadStatus::PostProcessing
+            )
+        })
+    }
+
+    pub(crate) fn persist_window_geometry(&mut self, window: &Window) {
+        let maximized = window.is_maximized();
+        let mut next = self.settings.clone();
+        next.window_maximized = maximized;
+        if !maximized {
+            let vp = window.viewport_size();
+            let w: f32 = vp.width.into();
+            let h: f32 = vp.height.into();
+            if w.is_finite() && h.is_finite() && w >= 800.0 && h >= 600.0 {
+                next.window_width = Some(w.clamp(800.0, 3840.0).round() as u32);
+                next.window_height = Some(h.clamp(600.0, 2160.0).round() as u32);
+            }
+        }
+        self.settings = next.clone();
+        let _ = self.bridge.apply_settings(next);
+    }
+
+    pub(crate) fn cancel_close_confirm(&mut self, cx: &mut Context<Self>) {
+        self.close_confirm_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_close_and_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.force_close_confirmed = true;
+        self.close_confirm_open = false;
+        self.persist_window_geometry(window);
+        self.bridge.shutdown();
+        cx.notify();
+        window.remove_window();
+    }
+
+    pub(crate) fn handle_dropped_paths(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for path in paths {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if ext == "txt" && path.is_file() {
+                self.handle_launch_target(LaunchTarget::BatchFile(path.clone()), window, cx);
+                return;
+            }
+            if ext == "url"
+                && path.is_file()
+                && let Ok(content) = std::fs::read_to_string(path)
+                && let Some(raw_url) = content
+                    .lines()
+                    .find_map(|line| line.strip_prefix("URL=").or_else(|| line.strip_prefix("url=")))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            {
+                self.handle_launch_target(LaunchTarget::Url(raw_url.to_string()), window, cx);
+                return;
+            }
+        }
     }
 
     pub(crate) fn copy_download_path(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -1977,10 +2051,6 @@ impl BearDlApp {
                 self.close_dropdown(cx);
                 return;
             }
-            if self.modern_help_menu_open {
-                self.close_modern_help_menu(cx);
-                return;
-            }
             if self.duplicate_prompt.is_some() {
                 self.cancel_duplicate_downloads(cx);
                 return;
@@ -2295,28 +2365,6 @@ mod tests {
         assert_eq!(prompt.requests.len(), 1);
         assert_eq!(prompt.duplicates.len(), 1);
         assert_eq!(prompt.m3u_export.as_ref().unwrap().1, "Playlist");
-    }
-
-    #[test]
-    fn core_bridge_layout_mode_toggles_and_persists() {
-        let base = std::env::temp_dir().join(format!("beardl-app-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-
-        let bridge = CoreBridge::with_paths(base.join("settings.json"), base.join("data"));
-        assert_eq!(bridge.settings().layout_mode, LayoutMode::Classic);
-
-        let mut next = bridge.settings();
-        next.layout_mode = LayoutMode::Modern;
-        let saved = bridge.apply_settings(next).unwrap();
-        assert_eq!(saved.layout_mode, LayoutMode::Modern);
-
-        let reloaded = CoreBridge::with_paths(base.join("settings.json"), base.join("data"));
-        assert_eq!(reloaded.settings().layout_mode, LayoutMode::Modern);
-
-        bridge.shutdown();
-        reloaded.shutdown();
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

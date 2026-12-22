@@ -12,9 +12,7 @@ use crate::views::queue_list::{QueueFilter, UiDownloadItem, render_queue_section
 use crate::views::settings::render_settings_view;
 use crate::widgets;
 use beardl_core::duplicates::DuplicateDownload;
-use beardl_core::models::{
-    DownloadRequest, DownloadStatus, Language, LayoutMode,
-};
+use beardl_core::models::{DownloadRequest, DownloadStatus, Language};
 use beardl_core::url_extract::extract_http_url;
 use gpui::{
     AnyElement, Context, Corner, CursorStyle, FontWeight, InteractiveElement, IntoElement,
@@ -415,440 +413,6 @@ fn render_recovery_banner(
     )
 }
 
-fn render_quick_url_card(
-    app: &BearDlApp,
-    is_rtl: bool,
-    palette: &ThemePalette,
-    strings: &'static Strings,
-    window: &Window,
-    cx: &mut Context<BearDlApp>,
-) -> impl IntoElement {
-    let is_focused = app.quick_url_focus.is_focused(window);
-    let has_text = !app.quick_url.trim().is_empty();
-
-    let url_input = div()
-        .id("quick-url-input")
-        .track_focus(&app.quick_url_focus)
-        .flex_1()
-        .min_w(px(0.))
-        .min_h(px(36.))
-        .px_1()
-        .py_1()
-        .flex()
-        .items_center()
-        .cursor(CursorStyle::IBeam)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                window.focus(&this.quick_url_focus);
-                cx.notify();
-            }),
-        )
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-            let ks = &event.keystroke;
-            let is_paste = ((ks.modifiers.control && !ks.modifiers.alt) || ks.modifiers.platform)
-                && ks.key.eq_ignore_ascii_case("v");
-            let pasted = if is_paste {
-                cx.read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .map(|t| t.trim().to_string())
-            } else {
-                None
-            };
-
-            match apply_text_keystroke(&mut this.quick_url, ks, pasted.as_deref(), true) {
-                TextKeyAction::Submit => {
-                    cx.stop_propagation();
-                    this.quick_download_or_customize(window, cx);
-                }
-                TextKeyAction::Changed | TextKeyAction::Cleared => {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-                TextKeyAction::Ignored => {}
-            }
-        }))
-        .child(widgets::text_input_content(
-            &app.quick_url,
-            strings.quick_url_placeholder,
-            is_focused,
-            app.caret_visible,
-            true,
-            is_rtl,
-            palette,
-        ));
-
-    let hover_bg = palette.subtle_hover;
-    let accent_hover = palette.accent_hover;
-    let accent_pressed = palette.accent_pressed;
-
-    let customize_btn = div()
-        .id("quick-url-customize-btn")
-        .min_h(px(36.))
-        .px(px(12.))
-        .py(px(6.))
-        .rounded(px(8.))
-        .bg(palette.elevated_bg)
-        .border_1()
-        .border_color(palette.border)
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .when(has_text, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.quick_customize(window, cx);
-                }))
-        })
-        .when(!has_text, |el| el.opacity(0.45))
-        .child(
-            rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
-                .child(widgets::fluent_icon(
-                    widgets::icons::CUSTOMIZE,
-                    13.0,
-                    palette.text,
-                ))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.text)
-                        .whitespace_nowrap()
-                        .child(strings.action_customize),
-                ),
-        );
-
-    let download_btn = div()
-        .id("quick-url-download-btn")
-        .min_h(px(36.))
-        .px(px(14.))
-        .py(px(6.))
-        .rounded(px(8.))
-        .bg(palette.accent)
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .when(has_text, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(accent_hover))
-                .active(move |s| s.bg(accent_pressed))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.quick_download(cx);
-                }))
-        })
-        .when(!has_text, |el| el.opacity(0.45))
-        .child(
-            rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
-                .child(widgets::fluent_icon(
-                    widgets::icons::DOWNLOAD,
-                    13.0,
-                    rgb(0xffffff),
-                ))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0xffffff))
-                        .whitespace_nowrap()
-                        .child(strings.action_download),
-                ),
-        );
-
-    rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px(px(14.))
-            .py(px(8.))
-            .rounded(px(12.))
-            .bg(palette.card_bg)
-            .border_1()
-            .border_color(if is_focused {
-                palette.accent
-            } else {
-                palette.border
-            }),
-    )
-    .child(widgets::fluent_icon(widgets::icons::LINK, 15.0, palette.muted))
-    .child(url_input)
-    .when(!app.quick_url.is_empty(), |row| {
-        row.child(widgets::icon_button_glyph(
-            "quick-url-clear-btn",
-            widgets::icons::DISMISS,
-            12.0,
-            palette,
-            true,
-            cx.listener(|this, _, _, cx| {
-                this.quick_clear(cx);
-            }),
-        ))
-    })
-    .child(widgets::icon_button_glyph(
-        "quick-url-paste-btn",
-        widgets::icons::PASTE,
-        14.0,
-        palette,
-        true,
-        cx.listener(|this, _, window, cx| {
-            this.quick_paste(cx);
-            window.focus(&this.quick_url_focus);
-        }),
-    ))
-    .child(customize_btn)
-    .child(download_btn)
-}
-
-fn render_clipboard_suggestion_bar(
-    url: &str,
-    is_rtl: bool,
-    palette: &ThemePalette,
-    strings: &'static Strings,
-    cx: &mut Context<BearDlApp>,
-) -> impl IntoElement {
-    rtl::row_dir(
-        is_rtl,
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded(px(12.))
-            .bg(palette.accent_subtle)
-            .border_1()
-            .border_color(palette.accent_subtle_border),
-    )
-    .child(
-        rtl::row_dir(
-            is_rtl,
-            div().flex_1().min_w(px(0.)).flex().items_center().gap_2(),
-        )
-        .child(widgets::fluent_icon(
-            widgets::icons::PASTE,
-            14.0,
-            palette.accent_fg,
-        ))
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(palette.text)
-                .whitespace_nowrap()
-                .child(strings.clipboard_detected),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(rtl::ltr_chip(url.to_string(), palette.accent_fg)),
-        ),
-    )
-    .child(
-        rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5().flex_shrink_0())
-            .child(
-                widgets::primary_button(
-                    "clipboard-use-btn",
-                    strings.action_use_url,
-                    palette,
-                    true,
-                    cx.listener(|this, _, window, cx| {
-                        this.use_clipboard_suggestion(cx);
-                        window.focus(&this.quick_url_focus);
-                    }),
-                )
-                .min_h(px(30.))
-                .px(px(12.))
-                .py(px(4.)),
-            )
-            .child(widgets::icon_button_glyph(
-                "clipboard-dismiss-btn",
-                widgets::icons::DISMISS,
-                12.0,
-                palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.dismiss_clipboard_suggestion(cx);
-                }),
-            )),
-    )
-}
-
-fn render_batch_actions_row(
-    items: &[UiDownloadItem],
-    is_rtl: bool,
-    palette: &ThemePalette,
-    strings: &'static Strings,
-    cx: &mut Context<BearDlApp>,
-) -> impl IntoElement {
-    rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
-        .when(can_stop_all(items), |row| {
-            row.child(widgets::secondary_button(
-                "batch-stop-all",
-                strings.action_stop_all,
-                palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.stop_all_downloads(cx);
-                }),
-            ))
-        })
-        .when(can_retry_all(items), |row| {
-            row.child(widgets::secondary_button(
-                "batch-retry-all",
-                strings.action_retry_all,
-                palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.retry_all_failed(cx);
-                }),
-            ))
-        })
-        .when(can_clear_queued(items), |row| {
-            row.child(widgets::secondary_button(
-                "batch-clear-queued",
-                strings.action_clear_queued,
-                palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.clear_queued_downloads(cx);
-                }),
-            ))
-        })
-        .when(can_clear_completed(items), |row| {
-            row.child(widgets::secondary_button(
-                "batch-clear-completed",
-                strings.action_clear_completed,
-                palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.clear_completed_downloads(cx);
-                }),
-            ))
-        })
-}
-
-fn render_modern_empty_state(
-    is_rtl: bool,
-    palette: &ThemePalette,
-    strings: &'static Strings,
-) -> impl IntoElement {
-    let hint_tile = |header_el: AnyElement, text: &'static str| {
-        div()
-            .flex_1()
-            .min_w(px(140.))
-            .p(px(10.))
-            .rounded(px(10.))
-            .bg(palette.surface_alt)
-            .border_1()
-            .border_color(palette.border)
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_1p5()
-            .child(header_el)
-            .child(
-                div()
-                    .w_full()
-                    .text_center()
-                    .text_xs()
-                    .text_color(palette.muted)
-                    .child(text),
-            )
-    };
-
-    let key_badge = |key: &'static str| {
-        div()
-            .px_2()
-            .py(px(2.))
-            .rounded(px(6.))
-            .bg(palette.accent_subtle)
-            .border_1()
-            .border_color(palette.accent_subtle_border)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                rtl::ltr_chip(key, palette.accent_fg)
-                    .font_family("Consolas")
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .into_any_element()
-    };
-
-    div()
-        .w_full()
-        .flex_1()
-        .min_h(px(0.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .w_full()
-                .max_w(px(540.))
-                .px(px(24.))
-                .py(px(20.))
-                .rounded(px(16.))
-                .bg(palette.card_bg)
-                .border_1()
-                .border_color(palette.border)
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_3()
-                .child(img(bear_logo_image()).w(px(60.)).h(px(60.)).rounded(px(14.)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_size(px(20.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_center()
-                                .text_color(palette.text)
-                                .child(strings.empty_downloads_title),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .text_center()
-                                .text_color(palette.muted)
-                                .child(strings.empty_downloads_subtitle),
-                        ),
-                )
-                .child(
-                    rtl::row_dir(
-                        is_rtl,
-                        div().w_full().pt_1().flex().flex_wrap().gap(px(10.)),
-                    )
-                    .child(hint_tile(key_badge("Ctrl+V"), strings.hint_paste_shortcut))
-                    .child(hint_tile(
-                        widgets::fluent_icon(widgets::icons::DRAG, 20.0, palette.accent_fg)
-                            .into_any_element(),
-                        strings.hint_batch_file,
-                    ))
-                    .child(hint_tile(key_badge("Enter"), strings.hint_enter_submit)),
-                ),
-        )
-}
-
 fn render_classic_home_card(
     is_rtl: bool,
     palette: &ThemePalette,
@@ -958,313 +522,168 @@ fn render_active_non_downloads_page(
     }
 }
 
-fn render_modern_shell(
+fn render_simplified_downloads_body(
     app: &BearDlApp,
-    counts: QueueCounts,
     is_rtl: bool,
     palette: ThemePalette,
     strings: &'static Strings,
     window: &Window,
     cx: &mut Context<BearDlApp>,
 ) -> impl IntoElement {
-    let on_downloads = app.active_page == AppPage::Downloads;
+    let is_focused = app.quick_url_focus.is_focused(window);
+    let has_text = !app.quick_url.trim().is_empty();
+    let is_empty = app.downloads.is_empty();
 
-    let sidebar = div()
-        .w(px(176.))
-        .h_full()
-        .flex_shrink_0()
-        .bg(palette.bg)
-        .px_2()
-        .py_3()
+    let url_input = div()
+        .id("simplified-url-input")
+        .track_focus(&app.quick_url_focus)
+        .flex_1()
+        .min_w(px(0.))
+        .min_h(px(36.))
+        .px_2p5()
+        .py_1()
+        .rounded(px(6.))
+        .bg(palette.input_bg)
+        .border_1()
+        .border_color(if is_focused {
+            palette.accent
+        } else {
+            palette.border
+        })
         .flex()
-        .flex_col()
-        .gap_1()
-        .child(sidebar_filter_row(
-            "nav-filter-all",
-            widgets::icons::ALL_APPS,
-            strings.nav_all,
-            counts.all,
-            palette.accent_fg,
-            palette.accent_subtle,
-            on_downloads && app.queue_filter == QueueFilter::All,
+        .items_center()
+        .cursor(CursorStyle::IBeam)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                window.focus(&this.quick_url_focus);
+                cx.notify();
+            }),
+        )
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            let ks = &event.keystroke;
+            let is_paste = ((ks.modifiers.control && !ks.modifiers.alt) || ks.modifiers.platform)
+                && ks.key.eq_ignore_ascii_case("v");
+            let pasted = if is_paste {
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .map(|t| t.trim().to_string())
+            } else {
+                None
+            };
+
+            match apply_text_keystroke(&mut this.quick_url, ks, pasted.as_deref(), true) {
+                TextKeyAction::Submit => {
+                    cx.stop_propagation();
+                    this.quick_download(cx);
+                }
+                TextKeyAction::Changed | TextKeyAction::Cleared => {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+                TextKeyAction::Ignored => {}
+            }
+        }))
+        .child(widgets::text_input_content(
+            &app.quick_url,
+            strings.quick_url_placeholder,
+            is_focused,
+            app.caret_visible,
+            true,
             is_rtl,
             &palette,
-            cx.listener(|this, _, _, cx| {
-                this.set_page(AppPage::Downloads, cx);
-                this.set_queue_filter(QueueFilter::All, cx);
-            }),
-        ))
-        .child(sidebar_filter_row(
-            "nav-filter-running",
-            widgets::icons::PLAY,
-            strings.nav_running,
-            counts.running,
-            palette.status_running_fg,
-            palette.status_running_bg,
-            on_downloads
-                && matches!(
-                    app.queue_filter,
-                    QueueFilter::Running | QueueFilter::Active
-                ),
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.set_page(AppPage::Downloads, cx);
-                this.set_queue_filter(QueueFilter::Running, cx);
-            }),
-        ))
-        .child(sidebar_filter_row(
-            "nav-filter-queued",
-            widgets::icons::CLOCK,
-            strings.nav_queued,
-            counts.queued,
-            palette.pill_neutral_fg,
-            palette.pill_neutral_bg,
-            on_downloads && app.queue_filter == QueueFilter::Queued,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.set_page(AppPage::Downloads, cx);
-                this.set_queue_filter(QueueFilter::Queued, cx);
-            }),
-        ))
-        .child(sidebar_filter_row(
-            "nav-filter-completed",
-            widgets::icons::CHECKMARK,
-            strings.nav_completed,
-            counts.completed,
-            palette.status_success_fg,
-            palette.status_success_bg,
-            on_downloads && app.queue_filter == QueueFilter::Completed,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.set_page(AppPage::Downloads, cx);
-                this.set_queue_filter(QueueFilter::Completed, cx);
-            }),
-        ))
-        .child(sidebar_filter_row(
-            "nav-filter-failed",
-            widgets::icons::ERROR_BADGE,
-            strings.nav_failed,
-            counts.failed,
-            palette.status_error_fg,
-            palette.status_error_bg,
-            on_downloads && app.queue_filter == QueueFilter::Failed,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.set_page(AppPage::Downloads, cx);
-                this.set_queue_filter(QueueFilter::Failed, cx);
-            }),
-        ))
-        .child(div().flex_1())
-        .child(sidebar_nav_row(
-            "nav-save-folder",
-            widgets::icons::FOLDER,
-            strings.nav_save_folder,
-            false,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, _| {
-                this.open_settings_download_folder();
-            }),
-        ))
-        .child(div().w_full().h(px(1.)).my_1().bg(palette.divider))
-        .child(sidebar_nav_row(
-            "nav-history",
-            widgets::icons::HISTORY,
-            strings.nav_history,
-            app.history_open,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.open_history_modal(cx);
-            }),
-        ))
-        .child(sidebar_nav_row(
-            "nav-keyring",
-            widgets::icons::KEY,
-            strings.nav_keyring,
-            app.keyring_open,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.open_keyring_modal(cx);
-            }),
-        ))
-        .child(sidebar_nav_row(
-            "nav-settings",
-            widgets::icons::SETTINGS,
-            strings.nav_settings,
-            app.active_page == AppPage::Settings,
-            is_rtl,
-            &palette,
-            cx.listener(|this, _, _, cx| {
-                this.set_page(AppPage::Settings, cx);
-            }),
-        ))
+        ));
+
+    let url_card = div()
+        .w_full()
+        .max_w(px(640.))
+        .p_3()
+        .rounded(px(10.))
+        .bg(palette.surface)
+        .border_1()
+        .border_color(palette.border)
         .child(
-            div()
-                .relative()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(sidebar_nav_row(
-                    "nav-help",
-                    widgets::icons::HELP,
-                    strings.menu_help,
-                    app.modern_help_menu_open || app.about_open,
-                    is_rtl,
+            rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
+                .child(url_input)
+                .child(widgets::secondary_button(
+                    "simplified-paste-btn",
+                    strings.action_paste,
                     &palette,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_modern_help_menu(cx);
+                    true,
+                    cx.listener(|this, _, window, cx| {
+                        this.quick_paste(cx);
+                        window.focus(&this.quick_url_focus);
                     }),
                 ))
-                .when(app.modern_help_menu_open, |wrap| {
-                    let help_panel = render_classic_menu_panel(
-                        app,
-                        ClassicMenuOpen::Help,
-                        is_rtl,
-                        &palette,
-                        strings,
-                        cx,
-                    );
-                    wrap.child(
-                        div()
-                            .absolute()
-                            .bottom_full()
-                            .when(is_rtl, |el| el.right_0())
-                            .when(!is_rtl, |el| el.left_0())
-                            .child(
-                                deferred(
-                                    anchored()
-                                        .anchor(if is_rtl {
-                                            Corner::BottomRight
-                                        } else {
-                                            Corner::BottomLeft
-                                        })
-                                        .snap_to_window_with_margin(px(8.))
-                                        .child(help_panel),
-                                )
-                                .with_priority(25),
-                            ),
-                    )
-                }),
+                .child(widgets::primary_button(
+                    "simplified-download-btn",
+                    strings.action_download,
+                    &palette,
+                    has_text,
+                    cx.listener(|this, _, _, cx| {
+                        this.quick_download(cx);
+                    }),
+                )),
         );
 
-    let main_workspace = if app.active_page == AppPage::Downloads {
-        let show_clipboard = should_show_clipboard_suggestion(
-            app.clipboard_suggestion.as_deref(),
-            &app.quick_url,
-            app.dismissed_clipboard_url.as_deref(),
-        );
-        let section_count = filter_count(app.queue_filter, counts);
-
-        let mut ws = div()
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
-            .bg(palette.bg)
-            .p_4()
+    if is_empty {
+        let mut centered = div()
+            .size_full()
+            .p_6()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(render_quick_url_card(
-                app, is_rtl, &palette, strings, window, cx,
-            ));
-
-        if show_clipboard && let Some(clip_url) = app.clipboard_suggestion.as_deref() {
-            ws = ws.child(render_clipboard_suggestion_bar(
-                clip_url, is_rtl, &palette, strings, cx,
-            ));
-        }
-
+            .items_center()
+            .justify_center()
+            .gap_3();
         if app.pending_recovery_count > 0 {
-            ws = ws.child(render_recovery_banner(
-                app.pending_recovery_count,
-                is_rtl,
-                &palette,
-                strings,
-                cx,
-            ));
+            centered = centered.child(
+                div().w_full().max_w(px(640.)).child(render_recovery_banner(
+                    app.pending_recovery_count,
+                    is_rtl,
+                    &palette,
+                    strings,
+                    cx,
+                )),
+            );
         }
+        return centered.child(url_card);
+    }
 
-        if app.downloads.is_empty() {
-            ws = ws.child(render_modern_empty_state(is_rtl, &palette, strings));
-        } else {
-            ws = ws
-                .child(
-                    rtl::row_dir(
-                        is_rtl,
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2(),
-                    )
-                    .child(
-                        rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
-                            .child(
-                                rtl::text_dir(
-                                    is_rtl,
-                                    div()
-                                        .text_lg()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(palette.text),
-                                )
-                                .child(filter_title(app.queue_filter, strings)),
-                            )
-                            .child(widgets::status_pill(
-                                section_count.to_string(),
-                                palette.pill_neutral_fg,
-                                palette.pill_neutral_bg,
-                            )),
-                    )
-                    .child(render_batch_actions_row(
-                        &app.downloads,
-                        is_rtl,
-                        &palette,
-                        strings,
-                        cx,
-                    )),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .child(render_queue_section_with_details(
-                            &app.downloads,
-                            app.queue_filter,
-                            &app.expanded_logs,
-                            &app.thumbnail_cache_ui,
-                            is_rtl,
-                            palette,
-                            strings,
-                            cx,
-                        )),
-                );
-        }
+    let mut content_col = div()
+        .size_full()
+        .p_4()
+        .flex()
+        .flex_col()
+        .gap_3();
 
-        ws
-    } else {
-        div()
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
-            .bg(palette.bg)
-            .p_4()
-            .child(render_active_non_downloads_page(
-                app, is_rtl, palette, strings, window, cx,
-            ))
-    };
+    if app.pending_recovery_count > 0 {
+        content_col = content_col.child(render_recovery_banner(
+            app.pending_recovery_count,
+            is_rtl,
+            &palette,
+            strings,
+            cx,
+        ));
+    }
 
-    rtl::row_dir(is_rtl, div().size_full().flex())
-        .child(sidebar)
-        .child(main_workspace)
+    content_col
+        .child(div().w_full().flex().justify_center().child(url_card))
+        .child(
+            div()
+                .w_full()
+                .flex_1()
+                .min_h(px(0.))
+                .child(render_queue_section_with_details(
+                    &app.downloads,
+                    QueueFilter::All,
+                    &app.expanded_logs,
+                    &app.thumbnail_cache_ui,
+                    is_rtl,
+                    palette,
+                    strings,
+                    cx,
+                )),
+        )
 }
 
 fn render_classic_shell(
@@ -1284,6 +703,12 @@ fn render_classic_shell(
         .child(div().w_full().h(px(1.)).bg(palette.divider));
 
     if app.active_page == AppPage::Downloads {
+        if app.settings.fast_download && app.settings.simplified_mode {
+            return shell.child(render_simplified_downloads_body(
+                app, is_rtl, palette, strings, window, cx,
+            ));
+        }
+
         if app.downloads.is_empty() {
             let mut home_col = div()
                 .w_full()
@@ -1364,44 +789,37 @@ fn render_classic_shell(
                        on_click: Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>| {
             div()
                 .id(id)
-                .min_h(px(32.))
-                .px(px(10.))
-                .py(px(5.))
+                .w(px(32.))
+                .h(px(32.))
                 .rounded(px(6.))
                 .flex()
                 .items_center()
+                .justify_center()
+                .tooltip(widgets::text_tooltip(label, is_rtl, palette))
                 .when(enabled, |el| {
                     el.cursor_pointer()
                         .hover(move |s| s.bg(ghost_hover))
                         .on_click(move |ev, win, app| on_click(ev, win, app))
                 })
                 .when(!enabled, |el| el.opacity(0.45))
-                .child(
-                    rtl::row_dir(is_rtl, div().flex().items_center().gap_2())
-                        .child(widgets::fluent_icon(icon, 13.0, palette.text))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(palette.text)
-                                .whitespace_nowrap()
-                                .child(label),
-                        ),
-                )
+                .child(widgets::fluent_icon(icon, 14.0, palette.text))
         };
 
         let overflow_menu = div()
             .relative()
-            .child(widgets::icon_button_glyph(
-                "classic-cmd-more",
-                widgets::icons::MORE,
-                14.0,
-                &palette,
-                true,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_dropdown("classic-cmd-more", cx);
-                }),
-            ))
+            .child(
+                widgets::icon_button_glyph(
+                    "classic-cmd-more",
+                    widgets::icons::MORE,
+                    14.0,
+                    &palette,
+                    true,
+                    cx.listener(|this, _, _, cx| {
+                        this.toggle_dropdown("classic-cmd-more", cx);
+                    }),
+                )
+                .tooltip(widgets::text_tooltip(strings.action_more, is_rtl, palette)),
+            )
             .when(overflow_open, |wrap| {
                 let dismiss_backdrop = deferred(
                     anchored()
@@ -1812,20 +1230,6 @@ fn render_classic_menu_panel(
                     cx.listener(|this, _, _, cx| {
                         this.open_history_modal(cx);
                     }),
-                ))
-                .child(div().w_full().h(px(1.)).my(px(2.)).bg(palette.divider))
-                .child(menu_dropdown_item(
-                    "menu-item-layout",
-                    widgets::icons::ALL_APPS,
-                    strings.layout_modern,
-                    None,
-                    true,
-                    is_rtl,
-                    palette,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_classic_menu(ClassicMenuOpen::None, cx);
-                        this.toggle_layout_mode(cx);
-                    }),
                 ));
         }
         ClassicMenuOpen::Downloads => {
@@ -1910,7 +1314,6 @@ fn render_classic_menu_panel(
                     palette,
                     cx.listener(|this, _, _, cx| {
                         this.set_classic_menu(ClassicMenuOpen::None, cx);
-                        this.close_modern_help_menu(cx);
                         this.open_external_url("https://github.com/2-sa/BearDL");
                     }),
                 ))
@@ -1924,7 +1327,6 @@ fn render_classic_menu_panel(
                     palette,
                     cx.listener(|this, _, _, cx| {
                         this.set_classic_menu(ClassicMenuOpen::None, cx);
-                        this.close_modern_help_menu(cx);
                         this.open_external_url("https://github.com/2-sa/BearDL/issues/new");
                     }),
                 ))
@@ -1938,7 +1340,6 @@ fn render_classic_menu_panel(
                     palette,
                     cx.listener(|this, _, _, cx| {
                         this.set_classic_menu(ClassicMenuOpen::None, cx);
-                        this.close_modern_help_menu(cx);
                         this.open_external_url("https://github.com/2-sa/BearDL/discussions");
                     }),
                 ))
@@ -2108,7 +1509,7 @@ fn render_integrated_titlebar(
         ),
     );
 
-    if app.settings.layout_mode == LayoutMode::Classic {
+    {
         let menu_items: [(&'static str, &'static str, ClassicMenuOpen); 5] = [
             ("classic-menu-file", strings.menu_file, ClassicMenuOpen::File),
             ("classic-menu-edit", strings.menu_edit, ClassicMenuOpen::Edit),
@@ -2335,6 +1736,161 @@ fn render_add_download_modal_overlay(
     )
 }
 
+fn render_disclaimer_modal(
+    app: &BearDlApp,
+    is_rtl: bool,
+    palette: &ThemePalette,
+    strings: &'static Strings,
+    cx: &mut Context<BearDlApp>,
+) -> impl IntoElement {
+    let checked = app.disclaimer_dont_show_again;
+    let body = rtl::align_start(is_rtl, div().w_full().flex().flex_col().gap_3())
+        .child(
+            rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.muted))
+                .child(strings.disclaimer_body),
+        )
+        .child(
+            rtl::row_dir(
+                is_rtl,
+                div()
+                    .id("disclaimer-dont-show")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_disclaimer_dont_show(cx);
+            }))
+            .child(
+                div()
+                    .w(px(18.))
+                    .h(px(18.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(if checked {
+                        palette.accent
+                    } else {
+                        palette.border
+                    })
+                    .bg(if checked {
+                        palette.accent
+                    } else {
+                        palette.surface_alt
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(checked, |el| {
+                        el.child(widgets::fluent_icon(
+                            widgets::icons::CHECKMARK,
+                            11.0,
+                            palette.accent_fg,
+                        ))
+                    }),
+            )
+            .child(
+                rtl::text_dir(is_rtl, div().text_sm().text_color(palette.text))
+                    .child(strings.disclaimer_dont_show_again),
+            ),
+        )
+        .into_any_element();
+
+    let footer = rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
+        .child(
+            widgets::primary_button(
+                "disclaimer-accept-btn",
+                strings.disclaimer_accept,
+                palette,
+                true,
+                cx.listener(|this, _, _, cx| {
+                    this.accept_disclaimer(cx);
+                }),
+            )
+            .flex_1(),
+        )
+        .into_any_element();
+
+    let card = widgets::winui_dialog_shell(
+        460.0,
+        420.0,
+        strings.disclaimer_title,
+        None,
+        "disclaimer-close-btn",
+        is_rtl,
+        palette,
+        cx.listener(|this, _, _, cx| {
+            this.accept_disclaimer(cx);
+        }),
+        body,
+        Some(footer),
+    );
+
+    widgets::modal_backdrop("disclaimer-modal-backdrop", palette, card, |_, _, _| {})
+}
+
+fn render_close_confirm_modal(
+    is_rtl: bool,
+    palette: &ThemePalette,
+    strings: &'static Strings,
+    cx: &mut Context<BearDlApp>,
+) -> impl IntoElement {
+    let body = rtl::text_dir(is_rtl, div().w_full().text_sm().text_color(palette.muted))
+        .child(strings.close_confirm_body)
+        .into_any_element();
+
+    let footer = rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
+        .child(
+            widgets::primary_button(
+                "close-confirm-exit-btn",
+                strings.close_confirm_stop_and_exit,
+                palette,
+                true,
+                cx.listener(|this, _, window, cx| {
+                    this.confirm_close_and_exit(window, cx);
+                }),
+            )
+            .flex_1(),
+        )
+        .child(
+            widgets::secondary_button(
+                "close-confirm-cancel-btn",
+                strings.close_confirm_cancel,
+                palette,
+                true,
+                cx.listener(|this, _, _, cx| {
+                    this.cancel_close_confirm(cx);
+                }),
+            )
+            .flex_1(),
+        )
+        .into_any_element();
+
+    let card = widgets::winui_dialog_shell(
+        440.0,
+        360.0,
+        strings.close_confirm_title,
+        None,
+        "close-confirm-close-btn",
+        is_rtl,
+        palette,
+        cx.listener(|this, _, _, cx| {
+            this.cancel_close_confirm(cx);
+        }),
+        body,
+        Some(footer),
+    );
+
+    widgets::modal_backdrop(
+        "close-confirm-backdrop",
+        palette,
+        card,
+        cx.listener(|this, _, _, cx| {
+            this.cancel_close_confirm(cx);
+        }),
+    )
+}
+
 pub fn render_shell(
     app: &BearDlApp,
     window: &Window,
@@ -2345,14 +1901,8 @@ pub fn render_shell(
     let palette = ThemePalette::resolve(app.settings.theme, window.appearance());
     let counts = compute_queue_counts(&app.downloads);
 
-    let base_view = match app.settings.layout_mode {
-        LayoutMode::Modern => {
-            render_modern_shell(app, counts, is_rtl, palette, strings, window, cx).into_any_element()
-        }
-        LayoutMode::Classic => {
-            render_classic_shell(app, counts, is_rtl, palette, strings, window, cx).into_any_element()
-        }
-    };
+    let base_view =
+        render_classic_shell(app, counts, is_rtl, palette, strings, window, cx).into_any_element();
 
     // Keep `track_focus(&app.root_focus)` on the content container below the titlebar,
     // NOT on `app-shell-root`: GPUI's `track_focus` calls `window.prevent_default()` on
@@ -2369,6 +1919,11 @@ pub fn render_shell(
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             this.handle_global_key_down(event, window, cx);
         }))
+        .on_drop::<gpui::ExternalPaths>(cx.listener(
+            |this, paths: &gpui::ExternalPaths, window, cx| {
+                this.handle_dropped_paths(paths.paths(), window, cx);
+            },
+        ))
         .child(render_integrated_titlebar(
             app, is_rtl, &palette, strings, window, cx,
         ))
@@ -2382,9 +1937,7 @@ pub fn render_shell(
                 .child(base_view),
         );
 
-    if app.settings.layout_mode == LayoutMode::Classic
-        && app.classic_menu != ClassicMenuOpen::None
-    {
+    if app.classic_menu != ClassicMenuOpen::None {
         root = root.child(
             div()
                 .id("classic-menu-backdrop")
@@ -2398,22 +1951,6 @@ pub fn render_shell(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
                         this.set_classic_menu(ClassicMenuOpen::None, cx);
-                    }),
-                ),
-        );
-    }
-
-    if app.settings.layout_mode == LayoutMode::Modern && app.modern_help_menu_open {
-        root = root.child(
-            div()
-                .id("modern-help-menu-backdrop")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.close_modern_help_menu(cx);
                     }),
                 ),
         );
@@ -2455,6 +1992,14 @@ pub fn render_shell(
         root = root.child(render_duplicate_modal(
             prompt, is_rtl, &palette, strings, cx,
         ));
+    }
+
+    if app.show_disclaimer_modal {
+        root = root.child(render_disclaimer_modal(app, is_rtl, &palette, strings, cx));
+    }
+
+    if app.close_confirm_open {
+        root = root.child(render_close_confirm_modal(is_rtl, &palette, strings, cx));
     }
 
     if let Some(toast) = &app.toast {

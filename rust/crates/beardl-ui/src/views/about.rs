@@ -39,10 +39,9 @@ impl AboutViewState {
 pub fn build_debug_info_text(app: &BearDlApp) -> String {
     let tools = &app.settings_view.availability;
     format!(
-        "BearDL {APP_VERSION}\nOS: {} ({})\nLayout: {:?}\nTheme: {:?}\nLanguage: {:?}\nyt-dlp: {}\nffmpeg: {}\ndeno: {}\naria2c: {}",
+        "BearDL {APP_VERSION}\nOS: {} ({})\nTheme: {:?}\nLanguage: {:?}\nyt-dlp: {}\nffmpeg: {}\ndeno: {}\naria2c: {}",
         std::env::consts::OS,
         std::env::consts::ARCH,
-        app.settings.layout_mode,
         app.settings.theme,
         app.settings.language,
         if tools.ytdlp_found { "OK" } else { "Missing" },

@@ -4,6 +4,7 @@ use beardl_core::duplicates::DuplicateDownload;
 use beardl_core::error::CoreError;
 use beardl_core::history::{HistoricDownload, HistorySort, HistoryStore};
 use beardl_core::keyring::{CredentialEntry, KeyringStore};
+use beardl_core::media_language::{resolve_audio_plan, resolve_preferred_subtitles};
 use beardl_core::models::{
     AppSettings, CredentialPair, DiscoveryResult, DownloadEvent, DownloadId, DownloadRequest,
     MediaFileType, QualityPreset,
@@ -621,6 +622,39 @@ pub fn build_fast_download_requests(
 
     match discovered {
         DiscoveryResult::Single(media) => {
+            let is_youtube = media.url.to_ascii_lowercase().contains("youtube");
+            let avoid_opus = cfg!(windows)
+                && is_youtube
+                && settings.preferred_audio_codec == beardl_core::models::AudioCodec::Any
+                && file_type != MediaFileType::Webm;
+            let plan = resolve_audio_plan(
+                &media.formats,
+                file_type,
+                &settings.preferred_audio_language,
+                settings.keep_original_audio_with_preferred,
+                avoid_opus,
+            );
+            let effective_file_type = plan.effective_file_type;
+            let effective_quality = match plan.primary_audio_format_id {
+                Some(primary) if effective_file_type.is_audio() => QualityPreset::AudioOnly {
+                    format_id: Some(primary),
+                    ext: effective_file_type.ext_no_dot().to_string(),
+                },
+                Some(primary) => QualityPreset::VideoWithAudio {
+                    video_format_id: None,
+                    audio_format_id: Some(primary),
+                    worst_video: false,
+                    worst_audio: false,
+                    has_muxed_audio: false,
+                    label: String::new(),
+                },
+                None => quality,
+            };
+            let subtitle_languages = resolve_preferred_subtitles(
+                &media.subtitles,
+                &settings.preferred_subtitle_language,
+                settings.include_auto_generated_subtitles,
+            );
             let item_save_dir = media
                 .suggested_save_folder
                 .clone()
@@ -630,12 +664,12 @@ pub fn build_fast_download_requests(
                 url: media.url.clone(),
                 title: media.title.clone(),
                 save_dir: item_save_dir,
-                quality,
-                file_type,
+                quality: effective_quality,
+                file_type: effective_file_type,
                 custom_filename: None,
                 playlist_position: None,
                 requires_playlist_items: false,
-                subtitle_languages: Vec::new(),
+                subtitle_languages,
                 split_chapters: prev.split_chapters,
                 export_description: false,
                 exclude_from_history: prev.exclude_from_history,
@@ -647,6 +681,8 @@ pub fn build_fast_download_requests(
                 suggested_save_folder: media.suggested_save_folder.clone(),
                 suggested_filename: None,
                 use_best_quality: false,
+                secondary_audio_format_id: plan.secondary_audio_format_id,
+                use_audio_multistreams: plan.use_audio_multistreams,
             }])
         }
         DiscoveryResult::Playlist(playlist) => {
@@ -679,16 +715,49 @@ pub fn build_fast_download_requests(
                         .clone()
                         .filter(|p| !p.as_os_str().is_empty())
                         .unwrap_or_else(|| effective_save_dir.clone());
+                    let is_youtube = item.url.to_ascii_lowercase().contains("youtube");
+                    let avoid_opus = cfg!(windows)
+                        && is_youtube
+                        && settings.preferred_audio_codec == beardl_core::models::AudioCodec::Any
+                        && file_type != MediaFileType::Webm;
+                    let plan = resolve_audio_plan(
+                        &item.formats,
+                        file_type,
+                        &settings.preferred_audio_language,
+                        settings.keep_original_audio_with_preferred,
+                        avoid_opus,
+                    );
+                    let item_file_type = plan.effective_file_type;
+                    let item_quality = match plan.primary_audio_format_id {
+                        Some(primary) if item_file_type.is_audio() => QualityPreset::AudioOnly {
+                            format_id: Some(primary),
+                            ext: item_file_type.ext_no_dot().to_string(),
+                        },
+                        Some(primary) => QualityPreset::VideoWithAudio {
+                            video_format_id: None,
+                            audio_format_id: Some(primary),
+                            worst_video: false,
+                            worst_audio: false,
+                            has_muxed_audio: false,
+                            label: String::new(),
+                        },
+                        None => quality.clone(),
+                    };
+                    let subtitle_languages = resolve_preferred_subtitles(
+                        &item.subtitles,
+                        &settings.preferred_subtitle_language,
+                        settings.include_auto_generated_subtitles,
+                    );
                     DownloadRequest {
                         url: item.url.clone(),
                         title,
                         save_dir: item_save_dir,
-                        quality: quality.clone(),
-                        file_type,
+                        quality: item_quality,
+                        file_type: item_file_type,
                         custom_filename: None,
                         playlist_position: Some(pos),
                         requires_playlist_items,
-                        subtitle_languages: Vec::new(),
+                        subtitle_languages,
                         split_chapters: prev.split_chapters,
                         export_description: false,
                         exclude_from_history: prev.exclude_from_history,
@@ -700,6 +769,8 @@ pub fn build_fast_download_requests(
                         suggested_save_folder: item.suggested_save_folder.clone(),
                         suggested_filename: None,
                         use_best_quality: false,
+                        secondary_audio_format_id: plan.secondary_audio_format_id,
+                        use_audio_multistreams: plan.use_audio_multistreams,
                     }
                 })
                 .collect();

@@ -75,7 +75,7 @@ pub fn save_settings(path: &Path, settings: &AppSettings) -> Result<(), CoreErro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{Language, LayoutMode, MediaFileType, ThemeMode};
+    use crate::models::{Language, MediaFileType, ThemeMode};
     use tempfile::tempdir;
 
     #[test]
@@ -85,7 +85,6 @@ mod tests {
         let settings = load_settings(&path);
         assert_eq!(settings.language, Language::Arabic);
         assert_eq!(settings.theme, ThemeMode::System);
-        assert_eq!(settings.layout_mode, LayoutMode::Classic);
         assert_eq!(settings.max_concurrent_downloads, 3);
         assert!(settings.warn_before_duplicate_download);
         assert!(settings.auto_use_keyring_credentials);
@@ -133,7 +132,6 @@ mod tests {
         assert_eq!(settings.ffmpeg_path, None);
 
         // Verify expanded fields populated with BearDL defaults
-        assert_eq!(settings.layout_mode, LayoutMode::Classic);
         assert!(settings.warn_before_duplicate_download);
         assert!(settings.auto_use_keyring_credentials);
         assert!(settings.overwrite_existing_files);
@@ -204,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn load_settings_strips_utf8_bom_prefix() {
+    fn load_settings_strips_utf8_bom_prefix_and_ignores_legacy_layout_mode() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("bom-settings.json");
         let content = "\u{feff}{\"theme\":\"Light\",\"layout_mode\":\"Modern\"}";
@@ -212,7 +210,6 @@ mod tests {
 
         let loaded = load_settings(&path);
         assert_eq!(loaded.theme, ThemeMode::Light);
-        assert_eq!(loaded.layout_mode, LayoutMode::Modern);
     }
 
     #[test]

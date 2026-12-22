@@ -237,6 +237,12 @@ fn parse_formats(node: &Value, include_super_resolutions: bool) -> Vec<FormatOpt
             let filesize_bytes =
                 parse_u64(item.get("filesize")).or_else(|| parse_u64(item.get("filesize_approx")));
             let tbr_kbps = parse_f32(item.get("tbr")).or_else(|| parse_f32(item.get("abr")));
+            let language = non_empty_str(item.get("language")).map(str::to_string);
+            let format_note = note.map(str::to_string);
+            let language_preference = item
+                .get("language_preference")
+                .and_then(|v| v.as_i64())
+                .map(|v| v as i32);
 
             formats.push(FormatOption {
                 format_id: format_id.to_string(),
@@ -247,6 +253,9 @@ fn parse_formats(node: &Value, include_super_resolutions: bool) -> Vec<FormatOpt
                 fps,
                 vcodec: vcodec_raw.filter(|s| *s != "none").map(str::to_string),
                 acodec: acodec_raw.filter(|s| *s != "none").map(str::to_string),
+                language,
+                format_note,
+                language_preference,
                 filesize_bytes,
                 tbr_kbps,
                 is_video,
@@ -1386,20 +1395,36 @@ pub fn build_download_args(
         }
     }
 
-    if request.file_type.is_audio()
+    let secondary_audio_id = request
+        .secondary_audio_format_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let has_dual_audio = request.use_audio_multistreams
+        && secondary_audio_id.is_some()
+        && request.file_type.is_video();
+    let effective_file_type = if has_dual_audio
+        && request.file_type != MediaFileType::Mkv
+        && request.file_type != MediaFileType::Webm
+    {
+        MediaFileType::Mkv
+    } else {
+        request.file_type
+    };
+    if effective_file_type.is_audio()
         || (matches!(request.quality, QualityPreset::AudioOnly { .. })
-            && !request.file_type.is_video())
+            && !effective_file_type.is_video())
     {
         args.push("--extract-audio".to_string());
         args.push("--audio-quality".to_string());
         args.push("0".to_string());
-        if request.file_type.is_audio() {
-            if !request.file_type.is_generic() {
+        if effective_file_type.is_audio() {
+            if !effective_file_type.is_generic() {
                 args.push("--audio-format".to_string());
-                args.push(if request.file_type == MediaFileType::Ogg {
+                args.push(if effective_file_type == MediaFileType::Ogg {
                     "vorbis".to_string()
                 } else {
-                    request.file_type.ext_no_dot().to_string()
+                    effective_file_type.ext_no_dot().to_string()
                 });
             }
         } else if let QualityPreset::AudioOnly { ext, .. } = &request.quality {
@@ -1413,12 +1438,12 @@ pub fn build_download_args(
                 });
             }
         }
-    } else if request.file_type.is_video() && !request.file_type.is_generic() {
+    } else if effective_file_type.is_video() && !effective_file_type.is_generic() {
         args.push("--remux-video".to_string());
-        args.push(request.file_type.ext_no_dot().to_string());
-        if request.file_type.should_recode() {
+        args.push(effective_file_type.ext_no_dot().to_string());
+        if effective_file_type.should_recode() {
             args.push("--recode-video".to_string());
-            args.push(request.file_type.ext_no_dot().to_string());
+            args.push(effective_file_type.ext_no_dot().to_string());
         }
     }
 
@@ -1433,20 +1458,37 @@ pub fn build_download_args(
         && cfg!(windows)
         && is_youtube
         && settings.preferred_audio_codec == AudioCodec::Any
-        && request.file_type != MediaFileType::Webm;
+        && effective_file_type != MediaFileType::Webm;
+    let prefer_original_fallback = settings.preferred_audio_language.trim().is_empty();
+    let best_audio_fallback = if prefer_original_fallback {
+        crate::media_language::build_original_bestaudio_fallback_selector(avoid_opus).to_string()
+    } else if avoid_opus {
+        "(bestaudio[acodec!=opus]/bestaudio)".to_string()
+    } else {
+        "bestaudio".to_string()
+    };
+    if has_dual_audio {
+        args.push("--audio-multistreams".to_string());
+        args.push("--postprocessor-args".to_string());
+        args.push("Merger+ffmpeg:-disposition:a:0 default -disposition:a:1 0".to_string());
+    }
 
     let format_selector = match &request.quality {
         QualityPreset::BestVideo => {
-            if request.file_type.is_audio() {
-                if avoid_opus {
-                    "(bestaudio[acodec!=opus]/bestaudio/best)".to_string()
+            if effective_file_type.is_audio() {
+                if best_audio_fallback.starts_with('(') && best_audio_fallback.ends_with(')') {
+                    format!(
+                        "{}/best)",
+                        &best_audio_fallback[..best_audio_fallback.len() - 1]
+                    )
                 } else {
-                    "bestaudio/best".to_string()
+                    format!("{best_audio_fallback}/best")
                 }
-            } else if avoid_opus {
-                "bestvideo*+(bestaudio[acodec!=opus]/bestaudio)/best".to_string()
+            } else if has_dual_audio {
+                let sec = secondary_audio_id.unwrap_or_default();
+                format!("bestvideo*+{best_audio_fallback}+{sec}/best")
             } else {
-                "bv*+ba/b".to_string()
+                format!("bestvideo*+{best_audio_fallback}/best")
             }
         }
         QualityPreset::VideoFormat {
@@ -1454,35 +1496,46 @@ pub fn build_download_args(
             has_audio,
             ..
         } => {
-            if request.file_type.is_audio() {
+            if effective_file_type.is_audio() {
                 if *has_audio {
                     format_id.clone()
-                } else if avoid_opus {
-                    "(bestaudio[acodec!=opus]/bestaudio/best)".to_string()
+                } else if best_audio_fallback.starts_with('(') && best_audio_fallback.ends_with(')') {
+                    format!(
+                        "{}/best)",
+                        &best_audio_fallback[..best_audio_fallback.len() - 1]
+                    )
                 } else {
-                    "bestaudio/best".to_string()
+                    format!("{best_audio_fallback}/best")
                 }
             } else if *has_audio {
                 format_id.clone()
-            } else if avoid_opus {
-                format!("{format_id}+(bestaudio[acodec!=opus]/bestaudio)/best")
+            } else if has_dual_audio {
+                let sec = secondary_audio_id.unwrap_or_default();
+                format!("{format_id}+{best_audio_fallback}+{sec}/best")
             } else {
-                format!("{format_id}+ba/b")
+                format!("{format_id}+{best_audio_fallback}/best")
             }
         }
         QualityPreset::AudioOnly { format_id, .. } => match format_id.as_deref() {
             Some(id) if !id.trim().is_empty() => {
-                if request.file_type.is_video() {
-                    format!("bestvideo*+{id}/best")
+                if effective_file_type.is_video() {
+                    if let Some(sec) = secondary_audio_id.filter(|_| has_dual_audio) {
+                        format!("bestvideo*+{id}+{sec}/best")
+                    } else {
+                        format!("bestvideo*+{id}/best")
+                    }
                 } else {
                     id.to_string()
                 }
             }
             _ => {
-                if avoid_opus {
-                    "(bestaudio[acodec!=opus]/bestaudio/best)".to_string()
+                if best_audio_fallback.starts_with('(') && best_audio_fallback.ends_with(')') {
+                    format!(
+                        "{}/best)",
+                        &best_audio_fallback[..best_audio_fallback.len() - 1]
+                    )
                 } else {
-                    "ba/b".to_string()
+                    format!("{best_audio_fallback}/best")
                 }
             }
         },
@@ -1499,13 +1552,14 @@ pub fn build_download_args(
                 format!(
                     "(bestaudio[abr={abr}]{no_opus}/bestaudio[abr<={abr}]{no_opus}/bestaudio)"
                 )
-            } else if avoid_opus {
-                "(bestaudio[acodec!=opus]/bestaudio)".to_string()
+            } else if has_dual_audio {
+                let sec = secondary_audio_id.unwrap_or_default();
+                format!("{best_audio_fallback}+{sec}")
             } else {
-                "bestaudio".to_string()
+                best_audio_fallback.clone()
             };
 
-            if request.file_type.is_audio() {
+            if effective_file_type.is_audio() {
                 if *worst_audio {
                     "worstaudio/worst".to_string()
                 } else if audio_sel.starts_with('(') && audio_sel.ends_with(')') {
@@ -1547,13 +1601,22 @@ pub fn build_download_args(
             };
 
             let a_sel = match a_id {
-                Some(aid) => aid.to_string(),
+                Some(aid) => {
+                    if let Some(sec) = secondary_audio_id.filter(|s| has_dual_audio && *s != aid) {
+                        format!("{aid}+{sec}")
+                    } else {
+                        aid.to_string()
+                    }
+                }
                 None if *worst_audio => "worstaudio".to_string(),
-                None if avoid_opus => "(bestaudio[acodec!=opus]/bestaudio)".to_string(),
-                None => "bestaudio".to_string(),
+                None if has_dual_audio => {
+                    let sec = secondary_audio_id.unwrap_or_default();
+                    format!("{best_audio_fallback}+{sec}")
+                }
+                None => best_audio_fallback.clone(),
             };
 
-            if request.file_type.is_audio() {
+            if effective_file_type.is_audio() {
                 if *has_muxed_audio && a_id.is_none() && !*worst_audio {
                     v_sel
                 } else if a_sel.starts_with('(') && a_sel.ends_with(')') {
@@ -1601,9 +1664,7 @@ pub fn build_download_args(
         args.push("--convert-subs".to_string());
         args.push(convert_fmt.to_string());
         if settings.embed_subtitles
-            && request
-                .file_type
-                .supports_subtitle_format(settings.preferred_subtitle_format)
+            && effective_file_type.supports_subtitle_format(settings.preferred_subtitle_format)
         {
             args.push("--embed-subs".to_string());
             args.push("--compat-options".to_string());

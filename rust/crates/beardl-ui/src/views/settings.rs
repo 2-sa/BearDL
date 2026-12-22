@@ -6,8 +6,8 @@ use crate::theme::ThemePalette;
 use crate::views::queue_list::open_folder_path;
 use crate::widgets;
 use beardl_core::models::{
-    AppSettings, AudioCodec, Browser, FrameRate, HistoryLength, Language, LayoutMode,
-    PostProcessor, PostProcessorArgument, PpExecutable, SubtitleFormat, ThemeMode, VideoCodec,
+    AppSettings, AudioCodec, Browser, FrameRate, HistoryLength, Language, PostProcessor,
+    PostProcessorArgument, PpExecutable, SubtitleFormat, ThemeMode, VideoCodec,
 };
 use beardl_core::process::resolve_executable;
 use gpui::{
@@ -853,28 +853,6 @@ fn render_ui_tab(
             |this, mode, cx| this.set_theme(mode, cx),
         ))
         .child(combo_card(
-            "settings-layout",
-            widgets::icons::MORE,
-            strings.layout_mode_label,
-            None,
-            &[
-                (LayoutMode::Modern, strings.layout_modern),
-                (LayoutMode::Classic, strings.layout_classic),
-            ],
-            state.draft.layout_mode,
-            180.0,
-            app,
-            is_rtl,
-            viewport,
-            &palette,
-            cx,
-            |this, mode, cx| {
-                let mut next = this.settings_view.to_settings();
-                next.layout_mode = mode;
-                this.update_app_settings(next, cx);
-            },
-        ))
-        .child(combo_card(
             "settings-language",
             widgets::icons::GLOBE,
             strings.interface_language,
@@ -986,18 +964,62 @@ fn render_downloads_tab(
                     cx.listener(|this, _, _, _| this.open_settings_download_folder()),
                 )),
         ))
-        .child(toggle_card(
-            "settings-fast-download",
-            widgets::icons::SPEED,
-            strings.fast_download_label,
-            Some(strings.fast_download_desc),
-            state.draft.fast_download,
-            true,
-            is_rtl,
-            &palette,
-            cx,
-            |s| s.fast_download = !s.fast_download,
-        ))
+        .child({
+            let fast_enabled = state.draft.fast_download;
+            let simplified_row = widgets::expander_item_row(
+                strings.simplified_mode_label,
+                Some(strings.simplified_mode_desc),
+                is_rtl,
+                &palette,
+                widgets::toggle_pill(
+                    "settings-simplified-mode",
+                    state.draft.simplified_mode,
+                    is_rtl,
+                    &palette,
+                    fast_enabled,
+                    cx.listener(|this, _, _, cx| {
+                        let mut next = this.settings_view.to_settings();
+                        next.simplified_mode = !next.simplified_mode;
+                        this.update_app_settings(next, cx);
+                    }),
+                ),
+            )
+            .when(!fast_enabled, |el| el.opacity(0.6))
+            .into_any_element();
+
+            widgets::settings_expander_card(
+                "fast-download",
+                Some(widgets::icons::SPEED),
+                strings.fast_download_label,
+                Some(strings.fast_download_desc),
+                app.settings_exp_fast_download,
+                is_rtl,
+                &palette,
+                Some(
+                    widgets::toggle_pill(
+                        "settings-fast-download",
+                        fast_enabled,
+                        is_rtl,
+                        &palette,
+                        true,
+                        cx.listener(|this, _, _, cx| {
+                            let mut next = this.settings_view.to_settings();
+                            next.fast_download = !next.fast_download;
+                            if next.fast_download {
+                                this.settings_exp_fast_download = true;
+                            }
+                            this.update_app_settings(next, cx);
+                        }),
+                    )
+                    .into_any_element(),
+                ),
+                cx.listener(|this, _, _, cx| {
+                    this.settings_exp_fast_download = !this.settings_exp_fast_download;
+                    cx.notify();
+                }),
+                vec![simplified_row],
+            )
+        })
         .child(toggle_card(
             "settings-warn-duplicate",
             widgets::icons::WARNING,
@@ -1106,6 +1128,110 @@ fn render_downloads_tab(
             cx,
             |s| s.include_super_resolutions = !s.include_super_resolutions,
         ))
+        .child({
+            let current_audio_lang = match state.draft.preferred_audio_language.trim() {
+                "ar" => "ar",
+                "en" => "en",
+                "fr" => "fr",
+                "es" => "es",
+                "de" => "de",
+                "tr" => "tr",
+                "ja" => "ja",
+                "ko" => "ko",
+                "ru" => "ru",
+                "zh" => "zh",
+                _ => "",
+            };
+            combo_card(
+                "settings-preferred-audio-lang",
+                widgets::icons::AUDIO,
+                strings.preferred_audio_language_label,
+                Some(strings.preferred_audio_language_desc),
+                &[
+                    ("", strings.audio_lang_original_only),
+                    ("ar", strings.lang_ar),
+                    ("en", strings.lang_en),
+                    ("fr", strings.lang_fr),
+                    ("es", strings.lang_es),
+                    ("de", strings.lang_de),
+                    ("tr", strings.lang_tr),
+                    ("ja", strings.lang_ja),
+                    ("ko", strings.lang_ko),
+                    ("ru", strings.lang_ru),
+                    ("zh", strings.lang_zh),
+                ],
+                current_audio_lang,
+                180.0,
+                app,
+                is_rtl,
+                viewport,
+                &palette,
+                cx,
+                |this, code, cx| {
+                    let mut next = this.settings_view.to_settings();
+                    next.preferred_audio_language = code.to_string();
+                    this.update_app_settings(next, cx);
+                },
+            )
+        })
+        .child(toggle_card(
+            "settings-keep-original-audio",
+            widgets::icons::AUDIO,
+            strings.keep_original_audio_label,
+            Some(strings.keep_original_audio_desc),
+            state.draft.keep_original_audio_with_preferred,
+            !state.draft.preferred_audio_language.trim().is_empty(),
+            is_rtl,
+            &palette,
+            cx,
+            |s| s.keep_original_audio_with_preferred = !s.keep_original_audio_with_preferred,
+        ))
+        .child({
+            let current_sub_lang = match state.draft.preferred_subtitle_language.trim() {
+                "ar" => "ar",
+                "en" => "en",
+                "fr" => "fr",
+                "es" => "es",
+                "de" => "de",
+                "tr" => "tr",
+                "ja" => "ja",
+                "ko" => "ko",
+                "ru" => "ru",
+                "zh" => "zh",
+                _ => "",
+            };
+            combo_card(
+                "settings-preferred-sub-lang",
+                widgets::icons::CAPTION,
+                strings.preferred_subtitle_language_label,
+                Some(strings.preferred_subtitle_language_desc),
+                &[
+                    ("", strings.lang_none),
+                    ("ar", strings.lang_ar),
+                    ("en", strings.lang_en),
+                    ("fr", strings.lang_fr),
+                    ("es", strings.lang_es),
+                    ("de", strings.lang_de),
+                    ("tr", strings.lang_tr),
+                    ("ja", strings.lang_ja),
+                    ("ko", strings.lang_ko),
+                    ("ru", strings.lang_ru),
+                    ("zh", strings.lang_zh),
+                ],
+                current_sub_lang,
+                180.0,
+                app,
+                is_rtl,
+                viewport,
+                &palette,
+                cx,
+                |this, code, cx| {
+                    let mut next = this.settings_view.to_settings();
+                    next.preferred_subtitle_language = code.to_string();
+                    this.update_app_settings(next, cx);
+                },
+            )
+        })
         .child(combo_card(
             "settings-vcodec",
             widgets::icons::VIDEO,
@@ -2523,7 +2649,6 @@ mod tests {
         let original = AppSettings {
             language: Language::English,
             theme: ThemeMode::Dark,
-            layout_mode: LayoutMode::Classic,
             prevent_suspend: true,
             allow_preview_updates: true,
             history_length: HistoryLength::ThreeMonths,
@@ -2538,6 +2663,9 @@ mod tests {
             include_media_id_in_title: false,
             include_auto_generated_subtitles: false,
             include_super_resolutions: false,
+            preferred_audio_language: "ar".to_string(),
+            keep_original_audio_with_preferred: true,
+            preferred_subtitle_language: "ar".to_string(),
             preferred_video_codec: VideoCodec::Av01,
             preferred_audio_codec: AudioCodec::Opus,
             preferred_subtitle_format: SubtitleFormat::Srt,
@@ -2573,7 +2701,6 @@ mod tests {
         let normalized = original.clone().normalized();
         assert_eq!(normalized.language, Language::English);
         assert_eq!(normalized.theme, ThemeMode::Dark);
-        assert_eq!(normalized.layout_mode, LayoutMode::Classic);
         assert!(normalized.prevent_suspend);
         assert!(normalized.allow_preview_updates);
         assert_eq!(normalized.history_length, HistoryLength::ThreeMonths);
@@ -2588,6 +2715,9 @@ mod tests {
         assert!(!normalized.include_media_id_in_title);
         assert!(!normalized.include_auto_generated_subtitles);
         assert!(!normalized.include_super_resolutions);
+        assert_eq!(normalized.preferred_audio_language, "ar");
+        assert!(normalized.keep_original_audio_with_preferred);
+        assert_eq!(normalized.preferred_subtitle_language, "ar");
         assert_eq!(normalized.preferred_video_codec, VideoCodec::Av01);
         assert_eq!(normalized.preferred_audio_codec, AudioCodec::Opus);
         assert_eq!(normalized.preferred_subtitle_format, SubtitleFormat::Srt);
@@ -2636,7 +2766,6 @@ mod tests {
         let initial = AppSettings {
             language: Language::English,
             theme: ThemeMode::Dark,
-            layout_mode: LayoutMode::Classic,
             prevent_suspend: true,
             allow_preview_updates: true,
             history_length: HistoryLength::SixMonths,
@@ -2649,6 +2778,9 @@ mod tests {
             include_media_id_in_title: false,
             include_auto_generated_subtitles: false,
             include_super_resolutions: false,
+            preferred_audio_language: "en".to_string(),
+            keep_original_audio_with_preferred: false,
+            preferred_subtitle_language: "en".to_string(),
             preferred_video_codec: VideoCodec::Vp9,
             preferred_audio_codec: AudioCodec::Flac,
             preferred_subtitle_format: SubtitleFormat::Vtt,

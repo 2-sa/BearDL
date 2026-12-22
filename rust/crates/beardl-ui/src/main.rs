@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod file_clipboard;
 mod i18n;
 mod input;
 mod rtl;
@@ -31,16 +32,33 @@ fn main() {
     };
 
     let bridge = Arc::new(CoreBridge::new());
+    let initial_settings = bridge.settings();
+    let initial_width = initial_settings
+        .window_width
+        .filter(|w| *w >= 800)
+        .map(|w| w.clamp(800, 3840) as f32)
+        .unwrap_or(980.0);
+    let initial_height = initial_settings
+        .window_height
+        .filter(|h| *h >= 600)
+        .map(|h| h.clamp(600, 2160) as f32)
+        .unwrap_or(680.0);
+    let start_maximized = initial_settings.window_maximized;
 
     Application::new().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(980.), px(680.)), cx);
+        let bounds = Bounds::centered(None, size(px(initial_width), px(initial_height)), cx);
+        let window_bounds = if start_maximized {
+            WindowBounds::Maximized(bounds)
+        } else {
+            WindowBounds::Windowed(bounds)
+        };
         let bridge_for_view = Arc::clone(&bridge);
         let bridge_for_close = Arc::clone(&bridge);
         let target_on_open = launch_target.clone();
 
         if let Ok(handle) = cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds),
                 titlebar: Some(TitlebarOptions {
                     title: Some("BearDL".into()),
                     appears_transparent: true,
@@ -52,7 +70,21 @@ fn main() {
         ) {
             let _ = handle.update(cx, |app, window, cx| {
                 let shutdown_bridge = Arc::clone(&bridge_for_close);
-                window.on_window_should_close(cx, move |_, _| {
+                let entity_for_close = cx.entity();
+                window.on_window_should_close(cx, move |win, app_cx| {
+                    let should_prompt = entity_for_close.update(app_cx, |state, view_cx| {
+                        if state.has_active_downloads() && !state.force_close_confirmed {
+                            state.close_confirm_open = true;
+                            view_cx.notify();
+                            true
+                        } else {
+                            state.persist_window_geometry(win);
+                            false
+                        }
+                    });
+                    if should_prompt {
+                        return false;
+                    }
                     shutdown_bridge.shutdown();
                     true
                 });

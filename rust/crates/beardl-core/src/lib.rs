@@ -6,6 +6,7 @@ pub mod history;
 pub mod ipc;
 pub mod keyring;
 pub mod launch_url;
+pub mod media_language;
 pub mod models;
 pub mod power;
 pub mod process;

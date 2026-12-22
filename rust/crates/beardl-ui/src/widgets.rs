@@ -1,10 +1,10 @@
 use crate::rtl;
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, App, ClickEvent, Corner, Div, ElementId, FontWeight, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Rgba, SharedString, Size,
-    Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point,
-    prelude::FluentBuilder, px, rgb, rgba,
+    AnyElement, AnyView, App, AppContext, ClickEvent, Context, Corner, Div, ElementId, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Render,
+    Rgba, SharedString, Size, Stateful, StatefulInteractiveElement, Styled, Window, anchored,
+    deferred, div, point, prelude::FluentBuilder, px, rgb, rgba,
 };
 
 #[allow(dead_code)]
@@ -1102,6 +1102,49 @@ pub fn winui_dialog_shell(
     }
 
     card
+}
+
+#[allow(dead_code)]
+pub struct TextTooltip {
+    text: SharedString,
+    is_rtl: bool,
+    palette: ThemePalette,
+}
+
+impl Render for TextTooltip {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        rtl::text_dir(
+            self.is_rtl,
+            div()
+                .px_2p5()
+                .py_1()
+                .rounded(px(6.))
+                .bg(self.palette.popup_bg)
+                .border_1()
+                .border_color(self.palette.popup_border)
+                .text_xs()
+                .text_color(self.palette.text)
+                .shadow_md(),
+        )
+        .child(self.text.clone())
+    }
+}
+
+pub fn text_tooltip(
+    text: impl Into<SharedString>,
+    is_rtl: bool,
+    palette: ThemePalette,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text: SharedString = text.into();
+    move |_window, cx| {
+        let text = text.clone();
+        cx.new(move |_| TextTooltip {
+            text,
+            is_rtl,
+            palette,
+        })
+        .into()
+    }
 }
 
 #[cfg(test)]

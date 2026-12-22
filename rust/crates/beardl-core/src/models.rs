@@ -17,13 +17,6 @@ pub enum ThemeMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-pub enum LayoutMode {
-    Modern,
-    #[default]
-    Classic,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum HistoryLength {
     Never,
     OneDay,
@@ -504,8 +497,6 @@ pub struct AppSettings {
     pub language: Language,
     #[serde(default)]
     pub theme: ThemeMode,
-    #[serde(default)]
-    pub layout_mode: LayoutMode,
     #[serde(default = "default_false")]
     pub prevent_suspend: bool,
     #[serde(default = "default_false")]
@@ -520,6 +511,8 @@ pub struct AppSettings {
     pub download_dir: PathBuf,
     #[serde(default = "default_false")]
     pub fast_download: bool,
+    #[serde(default = "default_false")]
+    pub simplified_mode: bool,
     #[serde(default = "default_true")]
     pub warn_before_duplicate_download: bool,
     #[serde(default = "default_true")]
@@ -536,6 +529,12 @@ pub struct AppSettings {
     pub include_auto_generated_subtitles: bool,
     #[serde(default = "default_true")]
     pub include_super_resolutions: bool,
+    #[serde(default)]
+    pub preferred_audio_language: String,
+    #[serde(default = "default_true")]
+    pub keep_original_audio_with_preferred: bool,
+    #[serde(default)]
+    pub preferred_subtitle_language: String,
     #[serde(default)]
     pub preferred_video_codec: VideoCodec,
     #[serde(default)]
@@ -580,7 +579,7 @@ pub struct AppSettings {
     pub aria2c_path: Option<PathBuf>,
 
     // Converter
-    #[serde(default = "default_true")]
+    #[serde(default = "default_false")]
     pub translate_metadata_and_chapters: bool,
     #[serde(default = "default_true")]
     pub embed_metadata: bool,
@@ -599,6 +598,15 @@ pub struct AppSettings {
     #[serde(default)]
     pub post_processor_arguments: Vec<PostProcessorArgument>,
 
+    #[serde(default = "default_true")]
+    pub show_disclaimer_on_startup: bool,
+    #[serde(default)]
+    pub window_width: Option<u32>,
+    #[serde(default)]
+    pub window_height: Option<u32>,
+    #[serde(default)]
+    pub window_maximized: bool,
+
     // Memory
     #[serde(default)]
     pub previous_download: PreviousDownloadOptions,
@@ -609,7 +617,6 @@ impl Default for AppSettings {
         Self {
             language: Language::Arabic,
             theme: ThemeMode::System,
-            layout_mode: LayoutMode::Classic,
             prevent_suspend: false,
             allow_preview_updates: false,
             history_length: HistoryLength::OneWeek,
@@ -617,6 +624,7 @@ impl Default for AppSettings {
 
             download_dir: default_download_dir(),
             fast_download: false,
+            simplified_mode: false,
             warn_before_duplicate_download: true,
             auto_use_keyring_credentials: true,
             max_concurrent_downloads: default_max_concurrent(),
@@ -625,6 +633,9 @@ impl Default for AppSettings {
             include_media_id_in_title: true,
             include_auto_generated_subtitles: true,
             include_super_resolutions: true,
+            preferred_audio_language: String::new(),
+            keep_original_audio_with_preferred: true,
+            preferred_subtitle_language: String::new(),
             preferred_video_codec: VideoCodec::Any,
             preferred_audio_codec: AudioCodec::Any,
             preferred_subtitle_format: SubtitleFormat::Any,
@@ -647,7 +658,7 @@ impl Default for AppSettings {
             deno_path: None,
             aria2c_path: None,
 
-            translate_metadata_and_chapters: true,
+            translate_metadata_and_chapters: false,
             embed_metadata: true,
             remove_source_data: false,
             embed_thumbnails: false,
@@ -656,6 +667,11 @@ impl Default for AppSettings {
             embed_subtitles: true,
             postprocessing_threads: default_postprocessing_threads(),
             post_processor_arguments: Vec::new(),
+
+            show_disclaimer_on_startup: true,
+            window_width: None,
+            window_height: None,
+            window_maximized: false,
 
             previous_download: PreviousDownloadOptions::default(),
         }
@@ -731,6 +747,12 @@ pub struct FormatOption {
     pub fps: Option<f32>,
     pub vcodec: Option<String>,
     pub acodec: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub format_note: Option<String>,
+    #[serde(default)]
+    pub language_preference: Option<i32>,
     pub filesize_bytes: Option<u64>,
     pub tbr_kbps: Option<f32>,
     pub is_video: bool,
@@ -743,31 +765,125 @@ impl FormatOption {
     }
 
     pub fn display_label(&self) -> String {
-        let res = self
-            .resolution
-            .clone()
-            .or_else(|| self.height.map(|h| format!("{h}p")))
-            .unwrap_or_else(|| {
-                if self.is_audio && !self.is_video {
-                    "Audio".to_string()
-                } else {
-                    self.format_id.clone()
-                }
-            });
+        let format_size = |bytes: u64| -> String {
+            const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+            const MIB: f64 = 1024.0 * 1024.0;
+            if bytes as f64 >= GIB {
+                format!("{:.2} GiB", bytes as f64 / GIB)
+            } else if bytes as f64 >= MIB {
+                format!("{:.2} MiB", bytes as f64 / MIB)
+            } else if bytes >= 1024 {
+                format!("{:.2} KiB", bytes as f64 / 1024.0)
+            } else {
+                format!("{bytes} B")
+            }
+        };
 
-        let mut parts = vec![res, self.ext.to_uppercase()];
-        if let Some(fps) = self.fps
-            && fps > 30.5
-        {
-            parts.push(format!("{}fps", fps.round() as u32));
-        }
-        if let Some(bytes) = self.filesize_bytes {
-            let mb = bytes as f64 / (1024.0 * 1024.0);
-            if mb >= 1.0 {
-                parts.push(format!("{mb:.1} MB"));
+        let codec_label = |raw: &str| -> Option<&'static str> {
+            let lower = raw.to_ascii_lowercase();
+            if lower.contains("av01") {
+                Some("AV1")
+            } else if lower.contains("vp09") || lower.contains("vp9") {
+                Some("VP9")
+            } else if lower.contains("hevc")
+                || lower.contains("h265")
+                || lower.contains("hev1")
+                || lower.contains("dvh1")
+            {
+                Some("H.265")
+            } else if lower.contains("avc1") || lower.contains("h264") {
+                Some("H.264")
+            } else if lower.contains("flac") || lower.contains("alac") {
+                Some("FLAC")
+            } else if lower.contains("wav") || lower.contains("pcm") || lower.contains("aiff") {
+                Some("WAV")
+            } else if lower.contains("opus") {
+                Some("OPUS")
+            } else if lower.contains("vorbis") {
+                Some("Vorbis")
+            } else if lower.contains("aac") {
+                Some("AAC")
+            } else if lower.contains("mp4a") {
+                Some("MP4A")
+            } else if lower.contains("mp3") {
+                Some("MP3")
+            } else {
+                None
+            }
+        };
+
+        let lang_label = |f: &FormatOption| -> Option<String> {
+            let lang = f.language.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+            let note_lower = f
+                .format_note
+                .as_deref()
+                .map(|n| n.to_ascii_lowercase())
+                .unwrap_or_default();
+            if note_lower.contains("original") {
+                Some(format!("{lang} (original)"))
+            } else if note_lower.contains("dubbed") {
+                Some(format!("{lang} (dubbed)"))
+            } else {
+                Some(lang.to_string())
+            }
+        };
+
+        let mut parts = Vec::new();
+        if self.is_audio && !self.is_video {
+            if let Some(tbr) = self.tbr_kbps
+                && tbr > 0.0
+            {
+                parts.push(format!("{:.0}k", tbr));
+            }
+            if let Some(lang) = lang_label(self) {
+                parts.push(lang);
+            }
+            if let Some(c) = self.acodec.as_deref().and_then(codec_label) {
+                parts.push(c.to_string());
+            } else if !self.ext.is_empty() {
+                parts.push(self.ext.to_uppercase());
+            }
+        } else {
+            let res = self
+                .resolution
+                .clone()
+                .or_else(|| self.height.map(|h| format!("{h}p")));
+            if let Some(r) = res {
+                parts.push(r);
+            }
+            if self.is_audio
+                && let Some(lang) = lang_label(self)
+            {
+                parts.push(lang);
+            }
+            if let Some(c) = self.vcodec.as_deref().and_then(codec_label) {
+                parts.push(c.to_string());
+            } else if !self.ext.is_empty() {
+                parts.push(self.ext.to_uppercase());
+            }
+            if let Some(fps) = self.fps
+                && fps > 0.0
+            {
+                let rounded = fps.round() as u32;
+                if matches!(rounded, 24 | 30 | 60) {
+                    parts.push(format!("{rounded} FPS"));
+                } else if fps > 30.5 {
+                    parts.push(format!("{rounded} FPS"));
+                }
             }
         }
-        parts.join(" • ")
+
+        if let Some(bytes) = self.filesize_bytes
+            && bytes > 0
+        {
+            parts.push(format_size(bytes));
+        }
+
+        if parts.is_empty() {
+            self.format_id.clone()
+        } else {
+            format!("{} ({})", parts.join(" | "), self.format_id)
+        }
     }
 }
 
@@ -881,6 +997,10 @@ pub struct DownloadRequest {
     pub suggested_save_folder: Option<PathBuf>,
     pub suggested_filename: Option<String>,
     pub use_best_quality: bool,
+    #[serde(default)]
+    pub secondary_audio_format_id: Option<String>,
+    #[serde(default)]
+    pub use_audio_multistreams: bool,
 }
 
 impl Default for DownloadRequest {
@@ -906,6 +1026,8 @@ impl Default for DownloadRequest {
             suggested_save_folder: None,
             suggested_filename: None,
             use_best_quality: false,
+            secondary_audio_format_id: None,
+            use_audio_multistreams: false,
         }
     }
 }
@@ -1138,5 +1260,52 @@ mod tests {
         assert_eq!(opts.file_type, MediaFileType::Mp4);
         let serialized = serde_json::to_string(&opts).unwrap();
         assert!(!serialized.contains("export_description"));
+    }
+
+    #[test]
+    fn format_display_label_shows_language_codec_fps_and_size() {
+        let audio = FormatOption {
+            format_id: "140-en".to_string(),
+            ext: "m4a".to_string(),
+            resolution: None,
+            width: None,
+            height: None,
+            fps: None,
+            vcodec: None,
+            acodec: Some("mp4a.40.2".to_string()),
+            language: Some("en".to_string()),
+            format_note: Some("English original".to_string()),
+            language_preference: Some(10),
+            filesize_bytes: Some(2 * 1024 * 1024),
+            tbr_kbps: Some(128.0),
+            is_video: false,
+            is_audio: true,
+        };
+        assert_eq!(
+            audio.display_label(),
+            "128k | en (original) | MP4A | 2.00 MiB (140-en)"
+        );
+
+        let video = FormatOption {
+            format_id: "399".to_string(),
+            ext: "mp4".to_string(),
+            resolution: Some("1080p".to_string()),
+            width: Some(1920),
+            height: Some(1080),
+            fps: Some(60.0),
+            vcodec: Some("av01.0.08M.08".to_string()),
+            acodec: None,
+            language: None,
+            format_note: None,
+            language_preference: None,
+            filesize_bytes: Some(50 * 1024 * 1024),
+            tbr_kbps: Some(2500.0),
+            is_video: true,
+            is_audio: false,
+        };
+        assert_eq!(
+            video.display_label(),
+            "1080p | AV1 | 60 FPS | 50.00 MiB (399)"
+        );
     }
 }

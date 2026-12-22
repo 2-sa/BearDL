@@ -6,6 +6,7 @@ use crate::theme::ThemePalette;
 use crate::widgets;
 use beardl_core::error::CoreError;
 use beardl_core::keyring::{CredentialEntry, find_matching_credential};
+use beardl_core::media_language::{resolve_audio_plan, resolve_preferred_subtitles};
 use beardl_core::models::{
     AppSettings, CredentialPair, DiscoveryResult, DownloadRequest, Language, MediaFileType,
     MediaInfo, PlaylistInfo, QualityPreset, SubtitleLanguage, TimeFrame,
@@ -556,6 +557,16 @@ impl AddDownloadState {
                 self.custom_filename = info.title.clone();
                 self.original_filename = info.title.clone();
 
+                for sub in resolve_preferred_subtitles(
+                    &info.subtitles,
+                    &settings.preferred_subtitle_language,
+                    settings.include_auto_generated_subtitles,
+                ) {
+                    if !self.selected_subtitles.iter().any(|c| c == &sub.code) {
+                        self.selected_subtitles.push(sub.code);
+                    }
+                }
+
                 if !info.has_video_formats && info.has_audio_formats && !self.file_type.is_audio() {
                     self.file_type = MediaFileType::Mp3;
                 }
@@ -583,6 +594,18 @@ impl AddDownloadState {
                 self.playlist_original_filenames = names;
                 self.playlist_start_times = vec![String::new(); count];
                 self.playlist_end_times = vec![String::new(); count];
+
+                for item in &pl.items {
+                    for sub in resolve_preferred_subtitles(
+                        &item.subtitles,
+                        &settings.preferred_subtitle_language,
+                        settings.include_auto_generated_subtitles,
+                    ) {
+                        if !self.selected_subtitles.iter().any(|c| c == &sub.code) {
+                            self.selected_subtitles.push(sub.code);
+                        }
+                    }
+                }
 
                 self.playlist = Some(pl);
                 self.stage = AddStage::PlaylistConfig;
@@ -934,7 +957,7 @@ impl AddDownloadState {
                     }
                 };
 
-                let item_file_type = if !item.has_video_formats
+                let base_item_file_type = if !item.has_video_formats
                     && item.has_audio_formats
                     && self.file_type.is_video()
                 {
@@ -942,6 +965,66 @@ impl AddDownloadState {
                 } else {
                     self.file_type
                 };
+                let is_youtube_item = item.url.to_ascii_lowercase().contains("youtube");
+                let avoid_opus_item = cfg!(windows)
+                    && is_youtube_item
+                    && settings.preferred_audio_codec == beardl_core::models::AudioCodec::Any
+                    && base_item_file_type != MediaFileType::Webm;
+                let (item_file_type, item_quality, secondary_audio_format_id, use_audio_multistreams) =
+                    if self.playlist_audio_bitrate_kbps.is_none() && !self.playlist_worst_audio {
+                        let plan = resolve_audio_plan(
+                            &item.formats,
+                            base_item_file_type,
+                            &settings.preferred_audio_language,
+                            settings.keep_original_audio_with_preferred,
+                            avoid_opus_item,
+                        );
+                        if self.playlist_resolution_height.is_some() {
+                            (
+                                plan.effective_file_type,
+                                quality.clone(),
+                                plan.secondary_audio_format_id,
+                                plan.use_audio_multistreams,
+                            )
+                        } else if plan.use_audio_multistreams
+                            && plan.primary_audio_format_id.is_some()
+                        {
+                            (
+                                plan.effective_file_type,
+                                QualityPreset::VideoWithAudio {
+                                    video_format_id: None,
+                                    audio_format_id: plan.primary_audio_format_id,
+                                    worst_video: self.playlist_worst_resolution,
+                                    worst_audio: false,
+                                    has_muxed_audio: false,
+                                    label: String::new(),
+                                },
+                                plan.secondary_audio_format_id,
+                                true,
+                            )
+                        } else if let Some(primary) = plan.primary_audio_format_id {
+                            let q = if plan.effective_file_type.is_audio() {
+                                QualityPreset::AudioOnly {
+                                    format_id: Some(primary),
+                                    ext: plan.effective_file_type.ext_no_dot().to_string(),
+                                }
+                            } else {
+                                QualityPreset::VideoWithAudio {
+                                    video_format_id: None,
+                                    audio_format_id: Some(primary),
+                                    worst_video: self.playlist_worst_resolution,
+                                    worst_audio: false,
+                                    has_muxed_audio: false,
+                                    label: String::new(),
+                                }
+                            };
+                            (plan.effective_file_type, q, None, false)
+                        } else {
+                            (base_item_file_type, quality.clone(), None, false)
+                        }
+                    } else {
+                        (base_item_file_type, quality.clone(), None, false)
+                    };
 
                 let item_save_dir = item
                     .suggested_save_folder
@@ -966,7 +1049,7 @@ impl AddDownloadState {
                         item.title.clone()
                     },
                     save_dir: item_save_dir,
-                    quality: quality.clone(),
+                    quality: item_quality,
                     file_type: item_file_type,
                     custom_filename,
                     playlist_position: Some(orig_ix + 1),
@@ -983,6 +1066,8 @@ impl AddDownloadState {
                     suggested_save_folder: item.suggested_save_folder.clone(),
                     suggested_filename: None,
                     use_best_quality: false,
+                    secondary_audio_format_id,
+                    use_audio_multistreams,
                 });
             }
 
@@ -1034,12 +1119,84 @@ impl AddDownloadState {
                 }
             });
 
+            let mut resolved_quality = self.resolved_single_quality();
+            let mut effective_file_type = self.file_type;
+            let mut secondary_audio_format_id = None;
+            let mut use_audio_multistreams = false;
+            let user_picked_manual_audio = matches!(
+                self.audio_choices.get(self.selected_audio_ix).map(|c| &c.preset),
+                Some(QualityPreset::AudioOnly { format_id: Some(_), .. })
+                    | Some(QualityPreset::SuggestedVideoResolution { worst_audio: true, .. })
+            );
+            if !user_picked_manual_audio {
+                let is_youtube = info.url.to_ascii_lowercase().contains("youtube");
+                let avoid_opus = cfg!(windows)
+                    && is_youtube
+                    && settings.preferred_audio_codec == beardl_core::models::AudioCodec::Any
+                    && self.file_type != MediaFileType::Webm;
+                let plan = resolve_audio_plan(
+                    &info.formats,
+                    self.file_type,
+                    &settings.preferred_audio_language,
+                    settings.keep_original_audio_with_preferred,
+                    avoid_opus,
+                );
+                if let Some(primary) = plan.primary_audio_format_id {
+                    effective_file_type = plan.effective_file_type;
+                    secondary_audio_format_id = plan.secondary_audio_format_id;
+                    use_audio_multistreams = plan.use_audio_multistreams;
+                    resolved_quality = match resolved_quality {
+                        QualityPreset::AudioOnly { ext, .. } => QualityPreset::AudioOnly {
+                            format_id: Some(primary),
+                            ext,
+                        },
+                        QualityPreset::VideoWithAudio {
+                            video_format_id,
+                            worst_video,
+                            label,
+                            ..
+                        } => QualityPreset::VideoWithAudio {
+                            video_format_id,
+                            audio_format_id: Some(primary),
+                            worst_video,
+                            worst_audio: false,
+                            has_muxed_audio: false,
+                            label,
+                        },
+                        QualityPreset::VideoFormat {
+                            format_id,
+                            has_audio: false,
+                            label,
+                        } => QualityPreset::VideoWithAudio {
+                            video_format_id: Some(format_id),
+                            audio_format_id: Some(primary),
+                            worst_video: false,
+                            worst_audio: false,
+                            has_muxed_audio: false,
+                            label,
+                        },
+                        other if effective_file_type.is_video() => QualityPreset::VideoWithAudio {
+                            video_format_id: None,
+                            audio_format_id: Some(primary),
+                            worst_video: matches!(
+                                other,
+                                QualityPreset::SuggestedVideoResolution { worst: true, .. }
+                            ),
+                            worst_audio: false,
+                            has_muxed_audio: false,
+                            label: String::new(),
+                        },
+                        other => other,
+                    };
+                }
+            }
+
             let req = DownloadRequest {
                 url: info.url.clone(),
                 title: info.title.clone(),
                 save_dir: item_save_dir,
-                quality: self.resolved_single_quality(),
-                file_type: self.file_type,
+                quality: resolved_quality,
+                file_type: effective_file_type,
                 custom_filename,
                 playlist_position: None,
                 requires_playlist_items: false,
@@ -1055,6 +1212,8 @@ impl AddDownloadState {
                 suggested_save_folder: info.suggested_save_folder.clone(),
                 suggested_filename: None,
                 use_best_quality: false,
+                secondary_audio_format_id,
+                use_audio_multistreams,
             };
 
             return Some((vec![req], None));
@@ -3575,6 +3734,9 @@ mod tests {
             } else {
                 None
             },
+            language: None,
+            format_note: None,
+            language_preference: None,
             filesize_bytes: None,
             tbr_kbps: if is_audio && !is_video {
                 Some(128.0)

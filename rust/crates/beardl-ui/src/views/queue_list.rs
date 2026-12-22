@@ -640,6 +640,7 @@ fn render_download_card(
                         false,
                         &palette,
                     )
+                    .tooltip(widgets::text_tooltip(strings.action_pause, is_rtl, palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.pause_download(item_id, cx);
                     })),
@@ -651,6 +652,7 @@ fn render_download_card(
                         false,
                         &palette,
                     )
+                    .tooltip(widgets::text_tooltip(strings.action_stop, is_rtl, palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.cancel_download(item_id, cx);
                     })),
@@ -665,6 +667,7 @@ fn render_download_card(
                         true,
                         &palette,
                     )
+                    .tooltip(widgets::text_tooltip(strings.action_resume, is_rtl, palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.resume_download(item_id, cx);
                     })),
@@ -676,6 +679,7 @@ fn render_download_card(
                         false,
                         &palette,
                     )
+                    .tooltip(widgets::text_tooltip(strings.action_stop, is_rtl, palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.cancel_download(item_id, cx);
                     })),
@@ -689,6 +693,7 @@ fn render_download_card(
                     false,
                     &palette,
                 )
+                .tooltip(widgets::text_tooltip(strings.action_stop, is_rtl, palette))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.cancel_download(item_id, cx);
                 })),
@@ -697,6 +702,7 @@ fn render_download_card(
         DownloadStatus::Completed { output_path } => {
             if let Some(path) = output_path.clone() {
                 let path_for_play = path.clone();
+                let path_for_copy_file = path.clone();
                 let path_for_copy = path;
                 actions = actions
                     .child(
@@ -706,8 +712,25 @@ fn render_download_card(
                             false,
                             &palette,
                         )
+                        .tooltip(widgets::text_tooltip(strings.action_play, is_rtl, palette))
                         .on_click(cx.listener(move |this, _, _, _| {
                             this.open_download_file(&path_for_play);
+                        })),
+                    )
+                    .child(
+                        download_icon_button(
+                            ("download-copy-file", item_id.0),
+                            widgets::icons::DOCUMENT,
+                            false,
+                            &palette,
+                        )
+                        .tooltip(widgets::text_tooltip(
+                            strings.action_copy_file,
+                            is_rtl,
+                            palette,
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy_download_file(&path_for_copy_file, cx);
                         })),
                     )
                     .child(
@@ -717,6 +740,11 @@ fn render_download_card(
                             false,
                             &palette,
                         )
+                        .tooltip(widgets::text_tooltip(
+                            strings.action_copy_path,
+                            is_rtl,
+                            palette,
+                        ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.copy_download_path(&path_for_copy, cx);
                         })),
@@ -730,6 +758,11 @@ fn render_download_card(
                     false,
                     &palette,
                 )
+                .tooltip(widgets::text_tooltip(
+                    strings.action_open_folder,
+                    is_rtl,
+                    palette,
+                ))
                 .on_click(cx.listener(move |this, _, _, _| {
                     this.open_download_folder(&item_for_open);
                 })),
@@ -744,6 +777,7 @@ fn render_download_card(
                         true,
                         &palette,
                     )
+                    .tooltip(widgets::text_tooltip(strings.action_retry, is_rtl, palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.retry_download(item_id, cx);
                     })),
@@ -755,6 +789,7 @@ fn render_download_card(
                         false,
                         &palette,
                     )
+                    .tooltip(widgets::text_tooltip(strings.action_remove, is_rtl, palette))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.remove_download(item_id, cx);
                     })),
@@ -769,6 +804,11 @@ fn render_download_card(
             is_log_open,
             &palette,
         )
+        .tooltip(widgets::text_tooltip(
+            strings.action_toggle_log,
+            is_rtl,
+            palette,
+        ))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_download_log(item_id, cx);
         })),

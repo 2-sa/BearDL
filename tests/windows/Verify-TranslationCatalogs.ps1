@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$PublishDirectory,
     [string]$RepositoryRoot = (Join-Path $PSScriptRoot '../..')
 )
@@ -28,9 +28,9 @@ if (-not [System.Text.Encoding]::UTF8.GetString($arabicCatalog).Contains('الإ
     throw 'The published Arabic catalog does not contain the Settings translation.'
 }
 $arabicText = [System.Text.Encoding]::UTF8.GetString($arabicCatalog)
-foreach ($requiredTranslation in @('تصميم الواجهة', 'كلاسيكي', 'حديث', 'المفاضلة بين التصميم الكلاسيكي والحديث للواجهة')) {
+foreach ($requiredTranslation in @('الوضع المبسّط', 'مجلد الحفظ الافتراضي', 'لغة الصوت المفضّلة')) {
     if (-not $arabicText.Contains($requiredTranslation)) {
-        throw "The published Arabic catalog is missing a layout translation: $requiredTranslation"
+        throw "The published Arabic catalog is missing a required translation: $requiredTranslation"
     }
 }
 Write-Output "Verified $($languages.Count) published languages against runtime domain '$domain', including Arabic."

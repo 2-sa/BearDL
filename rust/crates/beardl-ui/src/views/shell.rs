@@ -533,23 +533,20 @@ fn render_simplified_downloads_body(
     let is_focused = app.quick_url_focus.is_focused(window);
     let has_text = !app.quick_url.trim().is_empty();
     let is_empty = app.downloads.is_empty();
+    let bar_h = if is_empty { 44.0 } else { 40.0 };
+    let bar_max_w = if is_empty { 560.0 } else { 640.0 };
+    let btn_h = if is_empty { 32.0 } else { 28.0 };
+    let paste_hover = palette.subtle_hover;
+    let accent_hover = palette.accent_hover;
+    let accent_pressed = palette.accent_pressed;
 
     let url_input = div()
         .id("simplified-url-input")
         .track_focus(&app.quick_url_focus)
         .flex_1()
         .min_w(px(0.))
-        .min_h(px(36.))
+        .h_full()
         .px_2p5()
-        .py_1()
-        .rounded(px(6.))
-        .bg(palette.input_bg)
-        .border_1()
-        .border_color(if is_focused {
-            palette.accent
-        } else {
-            palette.border
-        })
         .flex()
         .items_center()
         .cursor(CursorStyle::IBeam)
@@ -594,39 +591,119 @@ fn render_simplified_downloads_body(
             &palette,
         ));
 
-    let url_card = div()
-        .w_full()
-        .max_w(px(640.))
-        .p_3()
-        .rounded(px(10.))
-        .bg(palette.card_bg)
-        .border_1()
-        .border_color(palette.border)
+    let paste_btn = div()
+        .id("simplified-paste-btn")
+        .h(px(btn_h))
+        .px_2p5()
+        .rounded(px(7.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .hover(move |s| s.bg(paste_hover))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.quick_paste(cx);
+            window.focus(&this.quick_url_focus);
+        }))
         .child(
-            rtl::row_dir(is_rtl, div().w_full().flex().items_center().gap_2())
-                .child(url_input)
-                .child(widgets::secondary_button(
-                    "simplified-paste-btn",
-                    strings.action_paste,
-                    &palette,
-                    true,
-                    cx.listener(|this, _, window, cx| {
-                        this.quick_paste(cx);
-                        window.focus(&this.quick_url_focus);
-                    }),
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
+                .child(widgets::fluent_icon(
+                    widgets::icons::PASTE,
+                    13.0,
+                    palette.muted,
                 ))
-                .child(widgets::primary_button(
-                    "simplified-download-btn",
-                    strings.action_download,
-                    &palette,
-                    has_text,
-                    cx.listener(|this, _, _, cx| {
-                        this.quick_download(cx);
-                    }),
-                )),
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.text)
+                        .whitespace_nowrap()
+                        .child(strings.action_paste),
+                ),
+        );
+
+    let download_btn = div()
+        .id("simplified-download-btn")
+        .h(px(btn_h))
+        .px(px(14.))
+        .rounded(px(7.))
+        .bg(palette.accent)
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .when(has_text, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(accent_hover))
+                .active(move |s| s.bg(accent_pressed))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.quick_download(cx);
+                }))
+        })
+        .when(!has_text, |el| el.opacity(0.45))
+        .child(
+            rtl::row_dir(is_rtl, div().flex().items_center().gap_1p5())
+                .child(widgets::fluent_icon(
+                    widgets::icons::DOWNLOAD,
+                    13.0,
+                    rgb(0xffffff),
+                ))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xffffff))
+                        .whitespace_nowrap()
+                        .child(strings.action_download),
+                ),
+        );
+
+    let url_bar = div()
+        .w_full()
+        .max_w(px(bar_max_w))
+        .h(px(bar_h))
+        .px(px(6.))
+        .rounded(px(10.))
+        .bg(palette.input_bg)
+        .border_1()
+        .border_color(if is_focused {
+            palette.accent
+        } else {
+            palette.border
+        })
+        .flex()
+        .items_center()
+        .child(
+            rtl::row_dir(is_rtl, div().size_full().flex().items_center().gap_1())
+                .child(url_input)
+                .child(paste_btn)
+                .child(download_btn),
         );
 
     if is_empty {
+        let save_hint = rtl::row_dir(
+            is_rtl,
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_1p5()
+                .text_xs(),
+        )
+        .child(
+            div()
+                .text_color(palette.muted)
+                .child(format!("{}:", strings.save_folder)),
+        )
+        .child(
+            rtl::ltr_chip(
+                app.settings.download_dir.to_string_lossy().into_owned(),
+                palette.muted,
+            )
+            .text_xs(),
+        );
+
         let mut centered = div()
             .size_full()
             .p_6()
@@ -634,10 +711,10 @@ fn render_simplified_downloads_body(
             .flex_col()
             .items_center()
             .justify_center()
-            .gap_3();
+            .gap(px(10.));
         if app.pending_recovery_count > 0 {
             centered = centered.child(
-                div().w_full().max_w(px(640.)).child(render_recovery_banner(
+                div().w_full().max_w(px(bar_max_w)).child(render_recovery_banner(
                     app.pending_recovery_count,
                     is_rtl,
                     &palette,
@@ -646,7 +723,7 @@ fn render_simplified_downloads_body(
                 )),
             );
         }
-        return centered.child(url_card);
+        return centered.child(url_bar).child(save_hint);
     }
 
     let mut content_col = div()
@@ -667,7 +744,7 @@ fn render_simplified_downloads_body(
     }
 
     content_col
-        .child(div().w_full().flex().justify_center().child(url_card))
+        .child(div().w_full().flex().justify_center().child(url_bar))
         .child(
             div()
                 .w_full()

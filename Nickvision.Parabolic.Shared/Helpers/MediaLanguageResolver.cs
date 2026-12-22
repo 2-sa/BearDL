@@ -1,3 +1,4 @@
+using Nickvision.Desktop.Application;
 using Nickvision.Desktop.Globalization;
 using Nickvision.Parabolic.Shared.Models;
 using System;
